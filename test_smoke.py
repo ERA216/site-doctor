@@ -504,6 +504,40 @@ class UrlAndScoringTests(unittest.TestCase):
         text = site_doctor.render_report(data, a, writeup, "Russian", 9.0)
         self.assertIn(f"_{site_doctor.LABELS['ru']['m_shot_none']}_", text.split("\n\n"))
 
+    def test_contact_advice_fits_the_site(self) -> None:
+        """@plucky-koala: the phone fix assumed +7, and a page selling nothing got buyer advice."""
+        def shop(url: str, **biz) -> dict:
+            data = fake_probe(url, good=True)
+            data["mobile"]["biz"] = {"tel": 0, "chat": 0, "mailto": 0, "contactLinks": 0, "leadForms": 0,
+                                     "phoneText": False, "actions": 2, "actionFirstScreen": 1, "price": False,
+                                     "complete": True, "textLength": 3000, **biz}
+            return data
+
+        def fixes(data: dict) -> str:
+            return " ".join(i["fix"] for i in report.analyze(data)["issues"] if i["area"] == "customers")
+
+        self.assertIn("tel:+49", fixes(shop("https://laden.de")))
+        self.assertIn("19 €", fixes(shop("https://laden.de")))
+        self.assertIn("wa.me/7", fixes(shop("https://dukken.kz")))
+        self.assertIn("₸", fixes(shop("https://dukken.kz")))
+        self.assertIn("<country code>", fixes(shop("https://shop.example.com")))
+        self.assertNotIn("+7", fixes(shop("https://shop.example.com")))
+        # A page in Kazakh on a .com domain is a Kazakh business.
+        kk = shop("https://dukken.com")
+        kk["seo"]["lang"] = "kk"
+        self.assertIn("tel:+7", fixes(kk))
+
+        # Sells nothing (no prices, buttons, phone, chat, forms): one mild note, no buyer talk.
+        page = shop("https://example.com", actions=0, actionFirstScreen=0, textLength=150)
+        customers = [i for i in report.analyze(page)["issues"] if i["area"] == "customers"]
+        self.assertEqual([i["title"] for i in customers], ["No contact details"])
+        self.assertNotIn("buy", customers[0]["detail"])
+        self.assertLessEqual(customers[0]["penalty"], 3)
+        # A shop with the same gaps still hears it plainly.
+        titles = [i["title"] for i in report.analyze(shop("https://laden.de"))["issues"]]
+        self.assertIn("No way to contact you from this page", titles)
+        self.assertIn("No prices shown", titles)
+
     def test_phone_speed_estimate(self) -> None:
         good = fake_probe("https://good.example.com", good=True)
         self.assertIsNone(report.phone_estimate_ms(good))  # no byte data: judged on the measured time only

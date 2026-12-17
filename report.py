@@ -94,6 +94,40 @@ def phone_estimate_ms(data: dict) -> int | None:
     return int(lcp + download_ms + round_trips * MOBILE_EXTRA_RTT_MS)
 
 
+# Phone and price examples in the site's own country format, from the domain (or the page
+# language): a shop in Germany should not be told to write +7. (country code, price example)
+LOCAL = {
+    "kz": ("7", "from 5 000 ₸"), "ru": ("7", "from 1 000 ₽"), "by": ("375", "from 50 BYN"),
+    "uz": ("998", "from 100 000 so'm"), "kg": ("996", "from 1 000 som"), "ua": ("380", "from 500 ₴"),
+    "tr": ("90", "from 500 ₺"), "de": ("49", "from 19 €"), "at": ("43", "from 19 €"), "fr": ("33", "from 19 €"),
+    "es": ("34", "from 19 €"), "it": ("39", "from 19 €"), "nl": ("31", "from 19 €"), "pl": ("48", "from 49 zł"),
+    "uk": ("44", "from £15"), "us": ("1", "from $19"), "ca": ("1", "from $19"), "au": ("61", "from $19"),
+    "in": ("91", "from ₹499"), "ae": ("971", "from 99 AED"), "cn": ("86", "from ¥99"), "jp": ("81", "from ¥1,000"),
+    "kr": ("82", "from ₩10,000"), "br": ("55", "from R$ 49"),
+}
+LANG_COUNTRY = {"kk": "kz"}  # a page language that names one country
+
+
+def local_formats(data: dict) -> dict:
+    """Examples for tap-to-call / WhatsApp links and a price, in the site's country format."""
+    host = urlparse(data.get("finalUrl") or data.get("url") or "").hostname or ""
+    country = host.rsplit(".", 1)[-1].lower() if "." in host else ""
+    if country not in LOCAL:
+        lang = ((data.get("seo") or {}).get("lang") or "").lower().split("-")[0]
+        country = LANG_COUNTRY.get(lang, "")
+    if country in LOCAL:
+        code, price = LOCAL[country]
+        return {"tel": f"tel:+{code}XXXXXXXXXX", "wa": f"https://wa.me/{code}XXXXXXXXXX", "price": price}
+    return {"tel": "tel:+<country code><number>", "wa": "https://wa.me/<country code><number>", "price": ""}
+
+
+def looks_commercial(biz: dict) -> bool:
+    """Does the page sell or offer something (prices, buttons like Order/Book/Sign up, a phone,
+    chat, a request form, a search box)? Advice about buyers only makes sense then."""
+    return any(biz.get(k) for k in ("price", "tel", "phoneText", "chat", "chatWidget", "leadForms",
+                                     "actions", "searchFirstScreen"))
+
+
 def business_signals(data: dict) -> tuple[dict, bool]:
     """Contact and call-to-action signals, preferring the phone page. Returns ({}, False) when
     neither pass measured them, so missing data never costs points."""
@@ -124,30 +158,39 @@ def analyze(data: dict) -> dict:
         # Contacts sit in the header/footer: on a page that had not finished loading we may not have seen them.
         sure = biz.get("complete", True)
         screen = "first phone screen" if biz_on_phone else "first screen"
-        if not any_contact and sure:
+        fmt = local_formats(data)
+        tel, wa = fmt["tel"], fmt["wa"]
+        commercial = looks_commercial(biz)
+        if not any_contact and sure and not commercial:
+            # A page that sells nothing (a project, a blog, a placeholder): no buyer advice.
+            issues.append(Issue("customers", 3, "No contact details",
+                                "There is no email, contact form or contact page link. If visitors may want to reach you (questions, feedback, work), they can't.",
+                                'Add an email link (`<a href="mailto:you@example.com">`) or a link to a contact page in the footer.'))
+        elif not any_contact and sure:
             issues.append(Issue("customers", 14, "No way to contact you from this page",
                                 "No phone link, chat, email, contact form or contact page link: a visitor who is ready to buy has nowhere to go.",
-                                'Add a tap-to-call link (`<a href="tel:+7XXXXXXXXXX">`) and a WhatsApp or Telegram link (`https://wa.me/7XXXXXXXXXX`).'))
+                                f'Add a tap-to-call link (`<a href="{tel}">`) and a WhatsApp or Telegram link (`{wa}`).'))
         elif not one_tap and biz.get("phoneText") and sure:
             issues.append(Issue("customers", 6, "Phone number can't be tapped",
                                 "Your number is written as plain text, so phone visitors have to copy it by hand; many won't.",
-                                'Wrap the number in a tap-to-call link (`<a href="tel:+7XXXXXXXXXX">…</a>`) and add a WhatsApp link (`https://wa.me/7XXXXXXXXXX`).'))
-        elif not one_tap and any_contact and sure:
+                                f'Wrap the number in a tap-to-call link (`<a href="{tel}">…</a>`) and add a WhatsApp link (`{wa}`).'))
+        elif not one_tap and any_contact and sure and commercial:
             issues.append(Issue("customers", 6, "No one-tap call or chat",
                                 "Phone visitors can only reach you through a form, email or another page; most will not bother.",
-                                'Add a tap-to-call link (`<a href="tel:+7XXXXXXXXXX">`) or a WhatsApp/Telegram button (`https://wa.me/7XXXXXXXXXX`).'))
+                                f'Add a tap-to-call link (`<a href="{tel}">`) or a WhatsApp/Telegram button (`{wa}`).'))
         # The first screen counts once it has drawn real content; a half-loaded app is not judged.
         drawn = sure or (biz.get("textLength") or 0) >= 1000
-        if not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
+        if commercial and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
             seen = [s for s in (biz.get("actionSample") or []) if s]
             where = f" (found lower down: “{seen[0]}”)" if seen and biz.get("actions") else ""
             issues.append(Issue("customers", 7, f"No action button on the {screen}",
                                 f"Nothing like “Order”, “Book” or “Call” is visible without scrolling{where}, so visitors don't know what to do next.",
                                 "Put one clear button (Order / Book / Call us) in the top part of the page on phones."))
-        if not biz.get("price") and sure:
+        if commercial and not biz.get("price") and sure:
+            example = f" (“{fmt['price']}”)" if fmt["price"] else ""
             issues.append(Issue("customers", 4, "No prices shown",
                                 "If you sell something, visitors leave to compare prices elsewhere when they can't see yours.",
-                                "Show a price or a starting price (“from 5 000 ₸”) for your main offers."))
+                                f"Show a price or a starting price{example} for your main offers."))
 
     # ---- Speed ----
     lcp, kind = main_content(data)
@@ -406,8 +449,10 @@ Rules:
 - Exactly 3 fixes, most important first. Base them on the measured findings in their given order of importance.
   You may replace the third fix with a problem that is clearly visible in the screenshots.
 - Findings in the "customers" area (no way to contact, no one-tap call or chat, no action button, no prices) cost the
-  owner sales directly: keep them among the fixes and say so plainly. For sites that clearly sell nothing
+  owner sales directly: keep them among the fixes and say so plainly. "No contact details" is a mild one: the page
+  sells nothing, so never talk about buyers or sales for it. For sites that clearly sell nothing
   (encyclopedias, docs, personal blogs) you may skip the price finding.
+- Copy phone numbers, links and prices from the findings exactly: never change the country code or the currency.
 - "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
   line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
   Main content within 2.5 s is GOOD (Google's threshold): then never call the site or its loading slow or long.
