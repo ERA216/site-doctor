@@ -413,10 +413,10 @@ async function desktopPass(browser, ua, sharedCtx = null, onLoaded = null) {
 // A fresh context pays DNS, TLS and every redirect again (2-4 s on big sites), which does not
 // fit the time left after the desktop pass. Reusing the desktop context keeps the open
 // connections; the HTTP cache is switched off so the phone still gets the phone version.
-// The phone page starts loading as soon as the desktop page has loaded, while the desktop pass
-// still measures and takes its screenshot: that part is mostly waiting for the server, and big
-// sites (kaspi.kz: 3 redirects) sometimes need 2-3 s to answer, which did not fit afterwards.
-async function startPhone(ctx, ua) {
+// Opens the phone page and starts loading it. Big sites (kaspi.kz: 3 redirects, then 1.5-2.5 s
+// until the page arrives) are slow to answer, so the navigation may wait almost to the end of
+// the budget. With a gate, only the page itself loads until the gate opens.
+async function startPhone(ctx, ua, gate = null) {
   mark("mobileStart");
   const mp = await ctx.newPage();
   const cdp = await ctx.newCDPSession(mp);
@@ -425,10 +425,21 @@ async function startPhone(ctx, ua) {
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  // Every page request of the phone navigation (redirects included), for the server log.
+  out.mobile.hops = [];
+  mp.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === mp.mainFrame() && out.mobile.hops.length < 8) out.mobile.hops.push(`${elapsed()} ${short(r.url(), 60)}`); });
+  mp.on("response", (r) => { if (r.request().isNavigationRequest() && r.frame() === mp.mainFrame() && out.mobile.hops.length < 8) out.mobile.hops.push(`${elapsed()} ${r.status()}`); });
+  let hold = null;
+  if (gate) {
+    hold = (route) => (route.request().isNavigationRequest()
+      ? route.continue()
+      : gate.then(() => route.continue())).catch(() => {});
+    await mp.route("**/*", hold);
+  }
   // Wait for the answer almost to the end of the budget: a partly drawn phone screen beats none.
   const nav = mp.goto(target, { waitUntil: "commit", timeout: Math.max(1500, remaining() - 700) })
     .then(() => { mark("mobileCommitted"); }, (e) => { out.mobile.navError = short(e?.message?.split("\n")[0], 200); });
-  return { mp, cdp, nav };
+  return { mp, cdp, nav, hold };
 }
 
 async function mobilePassShared(ctx, ua, started = null) {
@@ -436,6 +447,7 @@ async function mobilePassShared(ctx, ua, started = null) {
   try {
     const s = started ? await started : await startPhone(ctx, ua);
     mp = s.mp;
+    if (s.hold) mp.unroute("**/*", s.hold).catch(() => {});  // the rest loads without the detour
     const cdp = s.cdp;
     await s.nav;
     if (!out.mobile.navError) {
@@ -525,8 +537,19 @@ try {
   let linkPromise;
   if (SEQUENTIAL) {
     const shared = await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: desktopUA, locale: "en-US" });
+    // The phone page is requested as soon as the desktop page has loaded, so waiting for a slow
+    // server overlaps the desktop measurements. Its scripts, styles and images wait for the
+    // desktop screenshot: on a small server (Railway, shared CPU) loading both pages at once
+    // slowed the desktop measurements down by seconds.
+    let openGate;
+    const gate = new Promise((resolve) => { openGate = resolve; });
     let phone = null;
-    linkPromise = (await desktopPass(browser, desktopUA, shared, () => { phone = startPhone(shared, mobileUA); phone.catch(() => {}); }))?.links;
+    const startEarly = () => { phone = startPhone(shared, mobileUA, gate); phone.catch(() => {}); };
+    try {
+      linkPromise = (await desktopPass(browser, desktopUA, shared, startEarly))?.links;
+    } finally {
+      openGate();
+    }
     if (!out.unreachable) await mobilePassShared(shared, mobileUA, phone);
     if (finishDesktop) await finishDesktop();
     shared.close().catch(() => {});
