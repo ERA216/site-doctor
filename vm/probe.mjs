@@ -29,7 +29,9 @@ const DESKTOP_LOAD_CAP = SEQUENTIAL ? Math.round(BUDGET * 0.45) : 6500;
 let desktopDone = false;
 let finishDesktop = null;  // set by the sequential desktop pass: final byte count, then close
 
-const out = { url: target, runId, ok: false, unreachable: false, desktop: {}, mobile: {}, links: {}, seo: {} };
+const out = { url: target, runId, ok: false, unreachable: false, desktop: {}, mobile: {}, links: {}, seo: {}, timing: {} };
+// When each step ended (ms since start): shows where the time budget went.
+const mark = (name) => { out.timing[name] = elapsed(); };
 let printed = false;
 function emit() {
   if (printed) return;
@@ -265,7 +267,7 @@ const BIZ_EVAL = (screenH) => {
 };
 
 // ---------- Desktop pass: speed, weight, errors, SEO, links ----------
-async function desktopPass(browser, ua, sharedCtx = null) {
+async function desktopPass(browser, ua, sharedCtx = null, onLoaded = null) {
   const ctx = sharedCtx || await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: ua, locale: "en-US" });
   let page;
   try {
@@ -330,6 +332,7 @@ async function desktopPass(browser, ua, sharedCtx = null) {
       out.desktop.navError = short(e?.message?.split("\n")[0], 200);
     }
     out.desktop.wallLoadMs = Date.now() - navStart;
+    mark("desktopLoaded");
     const finalUrl = page.url();
     out.finalUrl = finalUrl;
     out.status = resp ? resp.status() : null;
@@ -338,6 +341,7 @@ async function desktopPass(browser, ua, sharedCtx = null) {
       out.error = out.desktop.navError || "page did not load";
       return null;
     }
+    onLoaded?.();
     await page.waitForTimeout(200);
     const d = await page.evaluate(DESKTOP_EVAL);
     Object.assign(out.desktop, {
@@ -345,6 +349,7 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     });
     out.seo = d.seo;
     try { out.desktop.biz = await page.evaluate(BIZ_EVAL, 850); } catch (e) { out.desktop.bizError = short(e?.message?.split("\n")[0], 160); }
+    mark("desktopMeasured");
     out.desktop.bytes = bytes;
     out.desktop.requests = requests;
     // What the browser had to download before the main content appeared, and from how many
@@ -388,7 +393,10 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     // Link checks run while the screenshot is taken and the mobile pass finishes.
     const linkPromise = Promise.all(toCheck.map((u) => checkLink(u, ua)));
     await page.screenshot({ path: `${dir}/desktop.jpg`, type: "jpeg", quality: 60, timeout: 2500 }).catch(() => {});
-    return linkPromise;
+    mark("desktopShot");
+    // Wrapped on purpose: an async function that returns a promise waits for it, and then the
+    // phone pass sat idle until all link checks were done (1-2.5 s), often too late for its screenshot.
+    return { links: linkPromise };
   } finally {
     if (sharedCtx) { if (!finishDesktop) await page?.close().catch(() => {}); }  // else closed by finishDesktop()
     else await ctx.close().catch(() => {});
@@ -399,21 +407,34 @@ async function desktopPass(browser, ua, sharedCtx = null) {
 // A fresh context pays DNS, TLS and every redirect again (2-4 s on big sites), which does not
 // fit the time left after the desktop pass. Reusing the desktop context keeps the open
 // connections; the HTTP cache is switched off so the phone still gets the phone version.
-async function mobilePassShared(ctx, ua) {
+// The phone page starts loading as soon as the desktop page has loaded, while the desktop pass
+// still measures and takes its screenshot: that part is mostly waiting for the server, and big
+// sites (kaspi.kz: 3 redirects) sometimes need 2-3 s to answer, which did not fit afterwards.
+async function startPhone(ctx, ua) {
+  mark("mobileStart");
   const mp = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(mp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await cdp.send("Emulation.setUserAgentOverride", { userAgent: ua, platform: "Android" });
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await cdp.send("Network.enable");
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  // Wait for the answer almost to the end of the budget: a partly drawn phone screen beats none.
+  const nav = mp.goto(target, { waitUntil: "commit", timeout: Math.max(1500, remaining() - 500) })
+    .then(() => { mark("mobileCommitted"); }, (e) => { out.mobile.navError = short(e?.message?.split("\n")[0], 200); });
+  return { mp, cdp, nav };
+}
+
+async function mobilePassShared(ctx, ua, started = null) {
+  let mp;
   try {
-    const cdp = await ctx.newCDPSession(mp);
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    await cdp.send("Emulation.setUserAgentOverride", { userAgent: ua, platform: "Android" });
-    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    await cdp.send("Network.enable");
-    await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-    try {
-      await mp.goto(target, { waitUntil: "commit", timeout: Math.max(1500, remaining() - 1300) });
+    const s = started ? await started : await startPhone(ctx, ua);
+    mp = s.mp;
+    const cdp = s.cdp;
+    await s.nav;
+    if (!out.mobile.navError) {
       await mp.waitForLoadState("domcontentloaded", { timeout: Math.max(300, remaining() - 1900) }).catch(() => {});
       await mp.waitForTimeout(Math.max(0, Math.min(600, remaining() - 1300)));
-    } catch (e) {
-      out.mobile.navError = short(e?.message?.split("\n")[0], 200);
     }
     if (mp.url().startsWith("chrome-error://") || mp.url() === "about:blank") return;
     try { out.mobile = { ...out.mobile, ...(await mp.evaluate(MOBILE_EVAL)) }; } catch { /* page gone */ }
@@ -425,9 +446,12 @@ async function mobilePassShared(ctx, ua) {
       ]);
       if (shot?.data) writeFileSync(`${dir}/mobile.jpg`, Buffer.from(shot.data, "base64"));
     } catch { /* no screenshot */ }
+    mark("mobileShot");
     await contactsBelowFold(mp);
+  } catch (e) {
+    out.mobile.error = short(e?.message?.split("\n")[0], 200);
   } finally {
-    await mp.close().catch(() => {});
+    await mp?.close().catch(() => {});
   }
 }
 
@@ -484,6 +508,7 @@ try {
         ...(LAUNCH === "bundled" ? {} : { executablePath: LAUNCH }),
       })
     : await chromium.connectOverCDP("http://127.0.0.1:9222", { timeout: 4000 });
+  mark("browserReady");
   out.engine = LAUNCH ? "local-chrome" : "luxor-vm-chrome";
   const ver = (browser.version() || "143.0.0.0").split("/").pop();
   const desktopUA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${ver} Safari/537.36`;
@@ -493,12 +518,14 @@ try {
   let linkPromise;
   if (SEQUENTIAL) {
     const shared = await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: desktopUA, locale: "en-US" });
-    linkPromise = await desktopPass(browser, desktopUA, shared);
-    if (!out.unreachable) await mobilePassShared(shared, mobileUA);
+    let phone = null;
+    linkPromise = (await desktopPass(browser, desktopUA, shared, () => { phone = startPhone(shared, mobileUA); phone.catch(() => {}); }))?.links;
+    if (!out.unreachable) await mobilePassShared(shared, mobileUA, phone);
     if (finishDesktop) await finishDesktop();
     shared.close().catch(() => {});
   } else {
-    [linkPromise] = await Promise.all([desktopPass(browser, desktopUA), mobilePass(browser, mobileUA)]);
+    const [desk] = await Promise.all([desktopPass(browser, desktopUA), mobilePass(browser, mobileUA)]);
+    linkPromise = desk?.links;
   }
   if (!out.unreachable) {
     const results = linkPromise

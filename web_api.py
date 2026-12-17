@@ -48,6 +48,20 @@ _BRAND_RE = re.compile(r"^/brand/(avatar|banner)\.png$")  # profile pictures for
 BRAND_DIR = STATIC_DIR / "brand"
 
 _slots = threading.BoundedSemaphore(MAX_PARALLEL)
+_loop: asyncio.AbstractEventLoop | None = None
+_loop_lock = threading.Lock()
+
+
+def _checks_loop() -> asyncio.AbstractEventLoop:
+    """One long-lived event loop for all web checks. A probe returns as soon as its result is
+    printed and closes Chrome in the background; with a fresh asyncio.run() per request that
+    background step was cut off when the loop closed ("Event loop is closed")."""
+    global _loop
+    with _loop_lock:
+        if _loop is None:
+            _loop = asyncio.new_event_loop()
+            threading.Thread(target=_loop.run_forever, name="web-checks", daemon=True).start()
+        return _loop
 _recent: dict[str, deque] = defaultdict(deque)
 _recent_lock = threading.Lock()
 
@@ -113,13 +127,19 @@ def run_check(url_text: str, lang: str, client: str, base_url: str) -> tuple[int
         return 429, {"status": "error", "error": "busy", "message": "Too many checks right now, try again in a minute."}
     started = time.perf_counter()
     try:
-        result = asyncio.run(
+        future = asyncio.run_coroutine_threadsafe(
             asyncio.wait_for(
                 DOCTOR.check(url, url_text, f"web:{client}", DEADLINE_S - 0.5, language=language),
                 timeout=DEADLINE_S,
-            )
+            ),
+            _checks_loop(),
         )
-    except asyncio.TimeoutError:
+        try:
+            result = future.result(timeout=DEADLINE_S + 2)
+        except BaseException:
+            future.cancel()  # do not leave the check running in the background
+            raise
+    except (asyncio.TimeoutError, TimeoutError):
         return 504, {"status": "error", "error": "timeout", "url": url,
                      "message": "The website did not finish loading within 15 seconds."}
     except BrowserUnavailable as exc:
