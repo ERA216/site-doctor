@@ -205,8 +205,9 @@ def analyze(data: dict) -> dict:
         penalty = 4 if mb <= 5 else 8
         names = ", ".join(f"{_short_url(b['url'], 40)} ({b['kb']} KB)" for b in biggest[:2])
         issues.append(Issue("speed", penalty, f"Heavy page: {mb:.1f} MB",
-                            f"Phones on mobile data download {mb:.1f} MB to open this page "
-                            f"(about {mb * 8.39 / PHONE_MBPS:.0f} s on 4G, and it costs them data)." + (f" Biggest: {names}." if names else ""),
+                            f"Opening this page downloads {mb:.1f} MB. On 4G the whole page takes about "
+                            f"{mb * 8.39 / PHONE_MBPS:.0f} s to finish loading (the main content can show earlier) "
+                            "and it eats visitors' mobile data." + (f" Biggest: {names}." if names else ""),
                             "Compress images, lazy-load anything below the fold and drop unused scripts."))
     if (d.get("requests") or 0) > 120:
         issues.append(Issue("speed", 3, f"{d['requests']} network requests",
@@ -402,6 +403,8 @@ Rules:
   (encyclopedias, docs, personal blogs) you may skip the price finding.
 - "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
   line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
+  Main content within 2.5 s is GOOD (Google's threshold): then never call the site or its loading slow or long.
+  A heavy page is still worth fixing, but say it wastes visitors' mobile data and slows the full load.
 - Put every HTML tag, attribute, CSS rule or code snippet in backticks, e.g. `<meta name="description">`:
   chat apps delete bare HTML tags, which would mangle the fix.
 - Never invent numbers. Only use numbers that appear in the measurements.

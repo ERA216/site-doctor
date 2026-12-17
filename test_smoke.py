@@ -453,6 +453,24 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertNotRegex(outside_code, r"<[a-zA-Z/][^>]*>")
         self.assertIn("customers 0/25", text)  # area points shown out of their maximum
 
+    def test_report_lines_stay_apart_in_chat(self) -> None:
+        # Seen in the real ASI:One chat: a single newline is not a line break there, so the score note
+        # and all vitals ran together into one paragraph. Each must be its own paragraph or list item.
+        data = fake_probe("http://shop.example.com")
+        a = report.analyze(data)
+        writeup = {"verdict": "V.", "model": "test",
+                   "fixes": [{"title": "T1", "why": "W1", "how": "H1"}, {"title": "T2", "why": "W2", "how": ""}]}
+        text = site_doctor.render_report(data, a, writeup, "Russian", 9.0)
+        paragraphs = text.split("\n\n")
+        self.assertTrue(any(p.startswith("**Оценка") for p in paragraphs))
+        self.assertTrue(any(p.startswith("_100 —") for p in paragraphs))
+        self.assertTrue(any(p.strip().startswith("↳ H1") for p in paragraphs))  # the fix is not glued to "why"
+        vitals = text.split(f"**{site_doctor.LABELS['ru']['vitals']}**\n\n", 1)[1].split("\n\n")[0].splitlines()
+        self.assertGreaterEqual(len(vitals), 3)
+        self.assertTrue(all(line.startswith("- ") for line in vitals))
+        details = site_doctor.render_details({"url": "http://shop.example.com", "analysis": a})
+        self.assertNotRegex(details, r"\n {3}\S[^\n]*\n {3}↳")  # detail and fix are separate paragraphs
+
     def test_phone_speed_estimate(self) -> None:
         good = fake_probe("https://good.example.com", good=True)
         self.assertIsNone(report.phone_estimate_ms(good))  # no byte data: judged on the measured time only

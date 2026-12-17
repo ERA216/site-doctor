@@ -253,21 +253,28 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
     emoji, word = band(analysis["score"])
     host = urlparse(data.get("finalUrl") or data.get("url") or "").netloc.removeprefix("www.")
     checked = L["checked_luxor"] if data.get("engine") == "luxor-vm-chrome" else L["checked_local"]
+    # Chat markdown (ASI:One) joins lines separated by a single newline into one paragraph,
+    # so every line that must stand on its own gets a blank line or a list marker.
     lines = [
         f"### 🩺 Site Doctor: {host}",
+        "",
         f"**{L['score']}: {analysis['score']}/100** {emoji} {L['bands'][word]}",
+        "",
         f"_{L['score_note']}_",
+        "",
         f"_{checked} · {seconds:.1f} s_",
         "",
         writeup["verdict"],
         "",
         f"**{L['fixes']}**",
+        "",
     ]
     for idx, fix in enumerate(writeup["fixes"], start=1):
         lines.append(f"{idx}. **{fix['title']}** — {fix['why']}")
         if fix.get("how"):
-            lines.append(f"   ↳ {fix['how']}")
-    lines += ["", f"**{L['vitals']}**"] + _fmt_vitals(analysis, L)
+            lines += ["", f"   ↳ {fix['how']}"]
+        lines.append("")
+    lines += [f"**{L['vitals']}**", ""] + [f"- {part}" for part in _fmt_vitals(analysis, L)]
     if writeup.get("visual"):
         lines += ["", f"👁 {writeup['visual']}"]
     # Only absolute links can be opened from a chat (relative ones are for the web API).
@@ -291,9 +298,10 @@ def render_details(last: dict) -> str:
     if not issues:
         lines.append(L["no_issues"])
     for idx, issue in enumerate(issues, start=1):
-        lines.append(f"{idx}. **{issue['title']}** _({issue['area']}, −{issue['penalty']})_")
-        lines.append(f"   {issue['detail']}")
-        lines.append(f"   ↳ {L['fix_label']}: {issue['fix']}")
+        # Blank lines keep finding, detail and fix apart in chat markdown (see render_report).
+        lines += [f"{idx}. **{issue['title']}** _({issue['area']}, −{issue['penalty']})_", "",
+                  f"   {issue['detail']}", "",
+                  f"   ↳ {L['fix_label']}: {issue['fix']}", ""]
     # Points per area out of its maximum, so the total score adds up for the reader.
     areas = " · ".join(f"{k} {v}/{AREA_MAX.get(k, '?')}" for k, v in last["analysis"]["areas"].items())
     lines += ["", f"`{areas}`"]
@@ -461,8 +469,10 @@ class SiteDoctor:
                 try:
                     translated = await asyncio.to_thread(
                         llm_text,
-                        f"Translate this website report into {language}. Keep the markdown, emoji, numbers, "
-                        "file names, URLs and HTML/code snippets exactly as they are. Output only the translation.",
+                        f"Translate this website report into {language}. Keep the markdown, line breaks, blank "
+                        "lines, emoji, numbers, file names, URLs and HTML/code snippets exactly as they are. "
+                        "Write natural, grammatical text: make nouns agree with the numbers before them. "
+                        "Output only the translation.",
                         details, 7.0,
                     )
                     return {"text": protect_code(translated["text"]), "model": translated["model"], "status": "completed"}
