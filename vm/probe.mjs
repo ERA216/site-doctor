@@ -27,6 +27,7 @@ const LAUNCH_ARGS = ["--hide-scrollbars", "--mute-audio", "--disable-dev-shm-usa
 // In sequential mode the desktop pass may use a bit under half the budget, leaving time for the phone pass.
 const DESKTOP_LOAD_CAP = SEQUENTIAL ? Math.round(BUDGET * 0.45) : 6500;
 let desktopDone = false;
+let finishDesktop = null;  // set by the sequential desktop pass: final byte count, then close
 
 const out = { url: target, runId, ok: false, unreachable: false, desktop: {}, mobile: {}, links: {}, seo: {} };
 let printed = false;
@@ -363,6 +364,24 @@ async function desktopPass(browser, ua, sharedCtx = null) {
       .map((s) => ({ url: short(s.url, 160), type: s.type, mime: s.mime, kb: Math.round(s.size / 1024) }));
     out.desktop.consoleErrors = consoleErrors;
     out.desktop.failedRequests = failed;
+    // Page weight: when "load" has not fired yet, the bytes so far depend on when we stopped
+    // waiting (1-5 MB for the same shop), so the score jumped between runs. In the sequential
+    // mode the page keeps loading (no scrolling, so lazy images stay out) while the phone pass
+    // runs, and finishDesktop() takes the final count. Still loading by then = a lower bound.
+    let loaded = !out.desktop.loadTimeout;
+    page.once("load", () => { loaded = true; });
+    out.desktop.weightComplete = loaded;
+    if (sharedCtx) {
+      finishDesktop = async () => {
+        out.desktop.bytesAtStop = out.desktop.bytes;
+        out.desktop.bytes = bytes;
+        out.desktop.requests = requests;
+        out.desktop.weightComplete = loaded;
+        out.desktop.biggest = [...sizes.values()].sort((a, b) => b.size - a.size).slice(0, 5)
+          .map((s) => ({ url: short(s.url, 160), type: s.type, mime: s.mime, kb: Math.round(s.size / 1024) }));
+        await page.close().catch(() => {});
+      };
+    }
     desktopDone = true;
     out.links.total = d.links.total;
     const toCheck = [...d.links.internal, ...d.links.external].slice(0, 30);
@@ -371,7 +390,7 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     await page.screenshot({ path: `${dir}/desktop.jpg`, type: "jpeg", quality: 60, timeout: 2500 }).catch(() => {});
     return linkPromise;
   } finally {
-    if (sharedCtx) await page?.close().catch(() => {});
+    if (sharedCtx) { if (!finishDesktop) await page?.close().catch(() => {}); }  // else closed by finishDesktop()
     else await ctx.close().catch(() => {});
   }
 }
@@ -476,6 +495,7 @@ try {
     const shared = await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: desktopUA, locale: "en-US" });
     linkPromise = await desktopPass(browser, desktopUA, shared);
     if (!out.unreachable) await mobilePassShared(shared, mobileUA);
+    if (finishDesktop) await finishDesktop();
     shared.close().catch(() => {});
   } else {
     [linkPromise] = await Promise.all([desktopPass(browser, desktopUA), mobilePass(browser, mobileUA)]);

@@ -160,7 +160,8 @@ def analyze(data: dict) -> dict:
     # Judge what visitors get: the 4G phone estimate when we have it, else the measured time.
     judged = phone or lcp
     if judged >= 2550:  # shown rounded to 0.1 s, so 2.5 s never reads as "too slow"
-        penalty = 8 if judged <= 4000 else 15 if judged <= 6000 else 22
+        # Graded, so a site near 2.5 s (where run-to-run noise lives) does not jump by 8 points.
+        penalty = 4 if judged <= 3000 else 8 if judged <= 4000 else 15 if judged <= 6000 else 22
         el = d.get("lcpEl") or ""
         if d.get("lcpUrl") or el.startswith("img"):
             fix = "Compress and resize the main image (WebP/AVIF, ≤200 KB) and add fetchpriority=\"high\" to it."
@@ -201,16 +202,21 @@ def analyze(data: dict) -> dict:
                             f"The server takes {wait / 1000:.1f} s to start answering.",
                             "Enable page caching or a CDN (e.g. Cloudflare) and check slow database queries."))
     mb = (d.get("bytes") or 0) / 1_048_576
+    # Still loading when we stopped: the weight is a lower bound, said as such ("at least").
+    partial = d.get("weightComplete") is False
     if mb > 2.5:
         penalty = 4 if mb <= 5 else 8
         names = ", ".join(f"{_short_url(b['url'], 40)} ({b['kb']} KB)" for b in biggest[:2])
-        issues.append(Issue("speed", penalty, f"Heavy page: {mb:.1f} MB",
-                            f"Opening this page downloads {mb:.1f} MB. On 4G the whole page takes about "
-                            f"{mb * 8.39 / PHONE_MBPS:.0f} s to finish loading (the main content can show earlier) "
-                            "and it eats visitors' mobile data." + (f" Biggest: {names}." if names else ""),
+        size = f"at least {mb:.1f} MB" if partial else f"{mb:.1f} MB"
+        issues.append(Issue("speed", penalty, f"Heavy page: {size}",
+                            f"Opening this page downloads {size}"
+                            f"{' (it was still loading when we stopped)' if partial else ''}. On 4G that takes "
+                            f"{'at least ' if partial else 'about '}{mb * 8.39 / PHONE_MBPS:.0f} s to finish loading "
+                            "(the main content can show earlier) and it eats visitors' mobile data."
+                            + (f" Biggest: {names}." if names else ""),
                             "Compress images, lazy-load anything below the fold and drop unused scripts."))
     if (d.get("requests") or 0) > 120:
-        issues.append(Issue("speed", 3, f"{d['requests']} network requests",
+        issues.append(Issue("speed", 3, f"{'At least ' if partial else ''}{d['requests']} network requests",
                             "Every request adds delay, especially on mobile networks.",
                             "Bundle scripts, remove unused trackers and plugins."))
     cls = float(d.get("cls") or 0)
@@ -313,6 +319,7 @@ def analyze(data: dict) -> dict:
         "main_content_kind": kind if lcp else None,
         "weight_mb": round(mb, 1),
         "requests": d.get("requests") or 0,
+        "weight_complete": not partial,  # False: weight and requests are lower bounds ("≥")
         "mobile_fits": not m.get("overflow") if m and not m.get("skipped") else None,
         "js_errors": len(js),
         "failed_files": len(failed),

@@ -515,6 +515,21 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertEqual(report.main_content(first), (2700, "fcp"))
         self.assertEqual([i["title"] for i in report.analyze(first)["issues"]], ["First content appears after 2.7 s"])
 
+    def test_unfinished_page_weight_is_a_lower_bound(self) -> None:
+        data = fake_probe("https://good.example.com", good=True)
+        data["desktop"].update(bytes=5_400_000, requests=210, weightComplete=False)
+        a = report.analyze(data)
+        heavy = [i for i in a["issues"] if i["title"].startswith("Heavy page")]
+        self.assertEqual(heavy[0]["title"], "Heavy page: at least 5.1 MB")
+        self.assertIn("still loading", heavy[0]["detail"])
+        self.assertIn("At least 210 network requests", [i["title"] for i in a["issues"]])
+        line = "\n".join(site_doctor._fmt_vitals(a, site_doctor.LABELS["en"]))
+        self.assertIn("≥5.1 MB, ≥210", line)
+        # Finished pages and old probe output (no flag) are shown as exact numbers.
+        data["desktop"]["weightComplete"] = True
+        self.assertEqual([i["title"] for i in report.analyze(data)["issues"] if i["title"].startswith("Heavy")],
+                         ["Heavy page: 5.1 MB"])
+
     def test_customer_checks(self) -> None:
         self.assertEqual(sum(report.AREA_MAX.values()), 100)
         bad = report.analyze(fake_probe("http://shop.example.com"))

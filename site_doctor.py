@@ -239,7 +239,8 @@ def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
         dc = f"{'≥' if low else ''}{v['main_content_s']} s"
         speed = (f"📱 **{'≥' if low else '~'}{v['main_content_phone_s']} s** {L['phone_est']} · 🖥 {dc} {L['dc']}"
                  if v.get("main_content_phone_s") else f"**{dc}**")
-        parts.append(f"⚡ {L['main']}: {speed} · 📦 {L['weight']} {v['weight_mb']} MB, {v['requests']} {L['req']}")
+        ge = "" if v.get("weight_complete", True) else "≥"  # page still loading when we stopped
+        parts.append(f"⚡ {L['main']}: {speed} · 📦 {L['weight']} {ge}{v['weight_mb']} MB, {ge}{v['requests']} {L['req']}")
     mobile = L["fits"] if v.get("mobile_fits") else L["overflow"] if v.get("mobile_fits") is False else "—"
     parts.append(f"📱 {L['mobile']}: {mobile} · 🐞 {L['js']}: {v['js_errors']} · ❌ {L['failed']}: {v['failed_files']}")
     if v.get("links_checked"):
