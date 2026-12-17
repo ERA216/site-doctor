@@ -1,0 +1,13 @@
+# Files that must never be uploaded to Railway (secrets, local state, big folders)
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+*.log
+vm/node_modules/
+shots/
+docs/
+scripts/
+.luxor_state.json

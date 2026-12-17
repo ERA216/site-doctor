@@ -1,0 +1,9 @@
+{
+  "name": "site-doctor-probe",
+  "private": true,
+  "type": "module",
+  "description": "Runs inside the Luxor VM (or locally) to check one website in real Chrome",
+  "dependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

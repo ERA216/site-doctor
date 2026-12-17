@@ -1,0 +1,12 @@
+[Unit]
+Description=Site Doctor headless Chrome (CDP on loopback only)
+After=network-online.target
+
+[Service]
+User=tenki
+ExecStart=/usr/bin/google-chrome --headless --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 --user-data-dir=/home/tenki/.config/chrome-cdp --hide-scrollbars --mute-audio --no-first-run --no-default-browser-check about:blank
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

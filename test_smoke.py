@@ -1,0 +1,447 @@
+"""Automated unit + HTTP smoke tests for Site Doctor (no real browser or LLM needed)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import os
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import agent
+import fetch_users_ping
+import report
+import site_doctor
+import web_api
+
+WRITEUP = {
+    "verdict": "Loads slowly and breaks on phones.",
+    "fixes": [
+        {"title": "Shrink the hero image", "why": "Visitors wait 5.2 s.", "how": "Convert hero.png to WebP."},
+        {"title": "Add the viewport tag", "why": "Phones show a tiny page.", "how": "Add the meta viewport tag."},
+        {"title": "Fix the broken link", "why": "One link leads nowhere.", "how": "Update /old-menu."},
+    ],
+    "visual": "The menu overflows the phone screen.",
+}
+
+
+def fake_probe(url: str, *, good: bool = False) -> dict:
+    """Shape of a real vm/probe.mjs result."""
+    if good:
+        return {
+            "url": url, "finalUrl": url, "ok": True, "status": 200, "engine": "luxor-vm-chrome",
+            "desktop": {"lcp": 900, "ttfb": 200, "serverMs": 120, "bytes": 600_000, "requests": 25, "cls": 0.0,
+                        "consoleErrors": [], "failedRequests": [], "biggest": []},
+            "mobile": {"overflow": False, "scrollWidth": 390, "smallTextRatio": 0.0, "textSampled": 40, "tinyTapTargets": 0},
+            "seo": {"title": "Cafe", "description": "Best coffee", "viewport": "width=device-width", "lang": "en",
+                    "h1Count": 1, "ogImage": True, "imagesNoAlt": 0, "https": True, "textLength": 4000},
+            "links": {"checked": 12, "broken": [], "total": 12},
+            "shots": {"mobile": "https://vm.example/r/abc/mobile.jpg", "desktop": "https://vm.example/r/abc/desktop.jpg"},
+        }
+    return {
+        "url": url, "finalUrl": url, "ok": True, "status": 200, "engine": "luxor-vm-chrome",
+        "desktop": {"lcp": 5200, "lcpEl": "img", "lcpUrl": "http://shop.example.com/hero.png", "ttfb": 2500,
+                    "serverMs": 1500, "bytes": 6_500_000, "requests": 140, "cls": 0.3,
+                    "consoleErrors": ["Uncaught TypeError: cart is undefined",
+                                      "Failed to load resource: the server responded with a status of 404 ()"],
+                    "failedRequests": [{"url": "http://shop.example.com/logo.svg", "status": 404, "type": "image"}],
+                    "biggest": [{"url": "http://shop.example.com/hero.png", "kb": 2400}]},
+        "mobile": {"overflow": True, "scrollWidth": 980, "overflowEls": ["div.menu"], "smallTextRatio": 0.6,
+                   "textSampled": 30, "tinyTapTargets": 9},
+        "seo": {"title": "", "description": "", "viewport": "", "lang": "", "h1Count": 0, "ogImage": False,
+                "imagesNoAlt": 6, "https": False, "textLength": 5000},
+        "links": {"checked": 10, "broken": [{"url": "http://shop.example.com/old-menu", "status": 404}], "total": 10},
+        "mobileJpeg": "AAAA", "desktopJpeg": "AAAA",
+        "shots": {"mobile": "https://vm.example/r/abc/mobile.jpg", "desktop": "https://vm.example/r/abc/desktop.jpg"},
+    }
+
+
+class _MockServer:
+    def __init__(self) -> None:
+        self.ingest_calls: list[dict] = []
+        self.llm_calls: list[dict] = []
+        self.llm_status = 200
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8")
+                body = json.loads(raw or "{}")
+
+                if self.path == "/api/v1/public/users":
+                    parent.ingest_calls.append(
+                        {"ingest_key": self.headers.get("X-MS-Ingest-Key"), "body": body, "raw": raw}
+                    )
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(b'{"ok": true}')
+                    return
+
+                if self.path == "/v1/chat/completions":
+                    parent.llm_calls.append({"auth": self.headers.get("Authorization"), "body": body})
+                    if parent.llm_status != 200:
+                        self.send_response(parent.llm_status)
+                        self.end_headers()
+                        self.wfile.write(b'{"error": "busy"}')
+                        return
+                    if body.get("response_format"):
+                        content = json.dumps(WRITEUP)
+                    else:
+                        content = "Convert hero.png (2400 KB) to WebP and resize it to 1600 px wide."
+                    reply = {"model": body.get("model"), "choices": [{"message": {"content": content}}]}
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps(reply).encode("utf-8"))
+                    return
+
+                self.send_response(404)
+                self.end_headers()
+
+        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.base_url = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+class _FakeBrowserAndLLM(unittest.TestCase):
+    """Shared set-up: fake browser results and a mock LLM / telemetry server."""
+
+    def setUp(self) -> None:
+        agent.reset_history()
+        agent.DOCTOR._last.clear()
+        self.mock = _MockServer()
+        self._orig_env = dict(os.environ)
+        for name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "LUXOR_API_KEY", "BROWSER_BACKEND", "AGENT_SLA_SECONDS"):
+            os.environ.pop(name, None)
+        os.environ["NEBIUS_API_KEY"] = "test-nebius-key"
+        os.environ["NEBIUS_BASE_URL"] = f"{self.mock.base_url}/v1"
+        os.environ["NEBIUS_MODEL_ID"] = "meta-llama/Meta-Llama-3.1-8B-Instruct"
+        os.environ["MS_USERS_ENDPOINT"] = f"{self.mock.base_url}/api/v1/public/users"
+        os.environ["MS_PROJECT_ID"] = "proj_fetch_smoke"
+        os.environ["MS_INGEST_KEY"] = "test-ingest-key"
+        self.probed: list[str] = []
+
+        async def _probe(url: str, budget_ms: int) -> dict:
+            self.probed.append(url)
+            return fake_probe(url, good="good" in url)
+
+        self._probe_patch = patch.object(agent.DOCTOR, "_probe", side_effect=_probe)
+        self._probe_patch.start()
+
+    def tearDown(self) -> None:
+        self._probe_patch.stop()
+        self.mock.close()
+        os.environ.clear()
+        os.environ.update(self._orig_env)
+
+    def ask(self, text: str, sender: str = "agent1qtestuser0001", **kwargs) -> str:
+        kwargs.setdefault("track_usage", False)
+        kwargs.setdefault("sla_seconds", 10.0)
+        return asyncio.run(agent.handle_user_query(text, sender=sender, **kwargs))
+
+
+class SiteDoctorAgentTests(_FakeBrowserAndLLM):
+    def test_end_to_end_check_details_followup_and_telemetry(self) -> None:
+        sender = "agent1qtestuser0001"
+        reply = self.ask("Please check shop.example.com/menu!", sender=sender, track_usage=True)
+        self.assertEqual(self.probed, ["https://shop.example.com/menu"])
+        self.assertIn("### 🩺 Site Doctor: shop.example.com", reply)
+        self.assertIn("Health score:", reply)
+        self.assertIn("Shrink the hero image", reply)
+        self.assertIn("The menu overflows the phone screen.", reply)
+        self.assertIn("https://vm.example/r/abc/mobile.jpg", reply)
+        self.assertIn("Luxor cloud VM", reply)
+        self.assertIn("status: completed | browser: luxor-vm-chrome | model: meta-llama/Meta-Llama-3.1-8B-Instruct", reply)
+
+        # Telemetry: one hashed ping, sender never sent in clear text.
+        self.assertEqual(len(self.mock.ingest_calls), 1)
+        ping = self.mock.ingest_calls[0]
+        self.assertNotIn(sender, ping["raw"])
+        self.assertEqual(ping["ingest_key"], "test-ingest-key")
+        self.assertEqual(
+            ping["body"],
+            {"project_id": "proj_fetch_smoke", "channel": "fetch", "hashed_person_id": "u_a0eb0eec4d4e80f19fc410b5"},
+        )
+
+        # Write-up request carried the screenshots and asked for JSON.
+        writeup_body = self.mock.llm_calls[0]["body"]
+        self.assertEqual(writeup_body["response_format"], {"type": "json_object"})
+        parts = writeup_body["messages"][1]["content"]
+        self.assertTrue(any(p.get("type") == "image_url" for p in parts))
+
+        # "details" lists every finding without another model call.
+        calls = len(self.mock.llm_calls)
+        details = self.ask("details", sender=sender)
+        self.assertIn("All findings", details)
+        self.assertIn("Not set up for phones", details)
+        self.assertEqual(len(self.mock.llm_calls), calls)
+
+        # A free-form question is answered by the model with the report and history as context.
+        answer = self.ask("How do I make the images lighter?", sender=sender)
+        self.assertIn("Convert hero.png", answer)
+        qa_messages = self.mock.llm_calls[-1]["body"]["messages"]
+        self.assertIn("CHECK RESULT", qa_messages[0]["content"])
+        self.assertEqual(qa_messages[1]["role"], "user")
+        self.assertEqual(qa_messages[2]["role"], "assistant")
+
+    def test_openai_fallback_when_nebius_unset_or_placeholder(self) -> None:
+        os.environ["NEBIUS_API_KEY"] = "your-nebius-api-key"
+        os.environ["NEBIUS_MODEL_ID"] = "your-active-nebius-model-id"
+        os.environ["OPENAI_API_KEY"] = "test-openai-key"
+        os.environ["OPENAI_BASE_URL"] = f"{self.mock.base_url}/v1"
+        os.environ["OPENAI_MODEL"] = "gpt-4o-mini"
+        os.environ["AGENT_SLA_SECONDS"] = ""  # blank env must not crash
+
+        reply = asyncio.run(agent.handle_user_query("check https://shop.example.com", sender="agent1qopenai", track_usage=False))
+        self.assertIn("status: completed", reply)
+        self.assertIn("gpt-4o-mini", reply)
+        self.assertEqual(self.mock.llm_calls[0]["auth"], "Bearer test-openai-key")
+        self.assertEqual(self.mock.llm_calls[0]["body"]["model"], "gpt-4o-mini")
+
+    def test_rules_fallback_when_model_is_busy(self) -> None:
+        self.mock.llm_status = 503
+        reply = self.ask("check https://shop.example.com")
+        self.assertIn("Health score:", reply)
+        self.assertIn("model: rules", reply)
+        self.assertIn("Top 3 fixes", reply)
+
+    def test_russian_request_gets_russian_labels(self) -> None:
+        reply = self.ask("Проверь мой сайт shop.example.com пожалуйста")
+        self.assertIn("Оценка здоровья", reply)
+        self.assertIn("Топ-3 исправления", reply)
+
+    def test_help_without_link(self) -> None:
+        reply = self.ask("hello, what can you do?")
+        self.assertIn("Send me any website link", reply)
+        self.assertEqual(self.probed, [])
+        self.assertEqual(self.mock.llm_calls, [])
+
+    def test_private_addresses_are_refused(self) -> None:
+        for text in ("check http://localhost:3000", "check http://192.168.1.10/admin", "check http://169.254.169.254/latest"):
+            reply = self.ask(text)
+            self.assertIn("only check public websites", reply, text)
+        self.assertEqual(self.probed, [])
+
+    def test_unreachable_site(self) -> None:
+        async def _dead(url: str, budget_ms: int) -> dict:
+            return {"url": url, "ok": False, "unreachable": True, "engine": "luxor-vm-chrome",
+                    "error": "page.goto: net::ERR_NAME_NOT_RESOLVED at https://no-such-shop.example.com/"}
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_dead):
+            reply = self.ask("check no-such-shop.example.com")
+        self.assertIn("does not exist", reply)
+        self.assertIn("status: unreachable", reply)
+
+    def test_session_control_frames_extract_empty_text_and_skip_telemetry(self) -> None:
+        frames = [
+            SimpleNamespace(type="start-session"),
+            SimpleNamespace(type="end-session"),
+            SimpleNamespace(type="text", text="   "),
+        ]
+        self.assertEqual(agent.extract_user_text(frames), "")
+        reply = asyncio.run(agent.handle_user_query("   ", sender="agent1qempty", track_usage=True))
+        self.assertEqual(reply, "")
+        self.assertEqual(self.mock.ingest_calls, [])
+
+    def test_placeholder_seed_detection(self) -> None:
+        self.assertTrue(agent.is_placeholder_seed(""))
+        self.assertTrue(agent.is_placeholder_seed("replace-with-a-unique-random-seed-phrase"))
+        self.assertFalse(agent.is_placeholder_seed("9f86d081884c7d659a2feaa0c55ad015"))
+
+    def test_sla_timeout_guard_returns_fast_fallback(self) -> None:
+        async def slow_worker(_prompt: str) -> dict:
+            await asyncio.sleep(2.0)
+            return {"text": "too late", "model": "slow", "latency_ms": 2000}
+
+        started = time.perf_counter()
+        reply = self.ask("Slow request", sender="agent1qslowtest", sla_seconds=0.15, worker=slow_worker)
+        self.assertLess(time.perf_counter() - started, 0.8)
+        self.assertIn("Fast Fallback (SLA Guard Triggered)", reply)
+        self.assertIn("status: fallback_timeout", reply)
+
+    def test_telemetry_never_raises_on_network_failure(self) -> None:
+        with patch("urllib.request.urlopen", side_effect=OSError("unreachable")) as request:
+            fetch_users_ping._post_ping("agent1qunreachable")
+        request.assert_called_once()
+
+    def test_local_test_cli_does_not_track(self) -> None:
+        output = io.StringIO()
+        with patch("sys.argv", ["agent.py", "--local-test", "check https://good.example.com"]), redirect_stdout(output):
+            agent.main()
+        self.assertIn("Site Doctor: good.example.com", output.getvalue())
+        self.assertIn("status: completed", output.getvalue())
+        self.assertEqual(self.mock.ingest_calls, [])
+
+
+class WebApiTests(_FakeBrowserAndLLM):
+    """The public API used by the Shelled companion page (inherits the fake browser + mock LLM)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        web_api._recent.clear()
+        self.server = web_api.start_web_api(port=0, host="127.0.0.1")
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        super().tearDown()
+
+    def call(self, path: str, body: dict | bytes | None = None, method: str | None = None) -> tuple[int, dict, dict]:
+        data = body if isinstance(body, bytes) else (json.dumps(body).encode() if body is not None else None)
+        req = urllib.request.Request(self.base + path, data=data, method=method or ("POST" if data else "GET"),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = resp.read()
+                return resp.status, (json.loads(raw) if raw else {}), dict(resp.headers)
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}"), dict(exc.headers)
+
+    def test_health(self) -> None:
+        status, body, headers = self.call("/api/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
+
+    def test_check_returns_structured_report(self) -> None:
+        status, body, _ = self.call("/api/check?url=shop.example.com&lang=ru")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "completed")
+        self.assertEqual(body["host"], "shop.example.com")
+        self.assertEqual(body["language"], "Russian")
+        self.assertIsInstance(body["score"], int)
+        self.assertEqual(body["areas"]["speed"]["max"], 35)
+        self.assertEqual(len(body["fixes"]), 3)
+        self.assertGreater(len(body["issues"]), 3)
+        self.assertTrue(body["shots"]["mobile"].startswith("https://"))
+        self.assertIn("checked_at", body)
+
+    def test_relative_screenshots_become_absolute(self) -> None:
+        async def _local(url: str, budget_ms: int) -> dict:
+            data = fake_probe(url, good=True)
+            data["shots"] = {"mobile": "/r/abcdef12/mobile.jpg"}
+            return data
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_local):
+            status, body, _ = self.call("/api/check", {"url": "https://good.example.com"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["shots"]["mobile"], f"{self.base}/r/abcdef12/mobile.jpg")
+
+    def test_serves_screenshots(self) -> None:
+        folder = web_api.SHOTS_DIR / "r" / "0123456789abcdef"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "mobile.jpg").write_bytes(b"\xff\xd8fake-jpeg")
+        try:
+            with urllib.request.urlopen(f"{self.base}/r/0123456789abcdef/mobile.jpg", timeout=10) as resp:
+                self.assertEqual(resp.headers["Content-Type"], "image/jpeg")
+                self.assertEqual(resp.read(), b"\xff\xd8fake-jpeg")
+        finally:
+            (folder / "mobile.jpg").unlink()
+            folder.rmdir()
+        status, _, _ = self.call("/r/../../.env")
+        self.assertEqual(status, 404)
+        with urllib.request.urlopen(f"{self.base}/sample/mobile.jpg", timeout=10) as resp:
+            self.assertEqual(resp.headers["Content-Type"], "image/jpeg")
+            self.assertTrue(resp.read().startswith(b"\xff\xd8"))
+        self.assertEqual(self.call("/sample/../.env")[0], 404)
+
+    def test_bad_input_and_refusals(self) -> None:
+        self.assertEqual(self.call("/api/check?url=hello")[0], 400)
+        self.assertEqual(self.call("/api/check", b"{not json")[0], 400)
+        status, body, _ = self.call("/api/check", {"url": "http://localhost:3000"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "rejected")
+        self.assertEqual(self.probed, [])
+
+    def test_unreachable_report(self) -> None:
+        async def _dead(url: str, budget_ms: int) -> dict:
+            return {"url": url, "ok": False, "unreachable": True, "engine": "local-chrome",
+                    "error": "page.goto: net::ERR_NAME_NOT_RESOLVED"}
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_dead):
+            status, body, _ = self.call("/api/check?url=no-such-shop.example.com")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "unreachable")
+        self.assertEqual(body["reason"], "dns")
+        self.assertIn("does not exist", body["message"])
+
+    def test_rate_limit(self) -> None:
+        with patch.object(web_api, "PER_MINUTE", 2):
+            codes = [self.call("/api/check?url=good.example.com")[0] for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 429])
+
+    def test_cors_preflight(self) -> None:
+        status, _, headers = self.call("/api/check", method="OPTIONS")
+        self.assertEqual(status, 204)
+        self.assertIn("POST", headers.get("Access-Control-Allow-Methods", ""))
+
+
+class UrlAndScoringTests(unittest.TestCase):
+    def test_extract_url(self) -> None:
+        cases = {
+            "check kaspi.kz please": "https://kaspi.kz",
+            "Проверь https://shop.kz/menu?x=1.": "https://shop.kz/menu?x=1",
+            "(see www.cafe-almaty.kz)": "https://www.cafe-almaty.kz",
+            "http://old.example.com/page, thanks": "http://old.example.com/page",
+            "write to me at owner@shop.kz": "",
+            "open report.pdf and main.py": "",
+            "hello": "",
+        }
+        for text, expected in cases.items():
+            self.assertEqual(site_doctor.extract_url(text), expected, text)
+
+    def test_public_url_guard(self) -> None:
+        for url in ("https://kaspi.kz", "http://8.8.8.8/", "https://shop.kz:8443/x"):
+            self.assertTrue(site_doctor.is_public_url(url), url)
+        for url in ("http://localhost/", "http://127.0.0.1:8000", "http://10.0.0.5", "http://[::1]/",
+                    "http://169.254.169.254/latest", "http://router.local", "file:///etc/passwd",
+                    "https://shop.kz:22/", "http://intranet"):
+            self.assertFalse(site_doctor.is_public_url(url), url)
+
+    def test_scores(self) -> None:
+        good = report.analyze(fake_probe("https://good.example.com", good=True))
+        self.assertEqual(good["score"], 100)
+        self.assertEqual(good["issues"], [])
+        bad = report.analyze(fake_probe("http://shop.example.com"))
+        self.assertLess(bad["score"], 40)
+        penalties = [i["penalty"] for i in bad["issues"]]
+        self.assertEqual(penalties, sorted(penalties, reverse=True))
+        titles = " | ".join(i["title"] for i in bad["issues"])
+        self.assertIn("1 JavaScript error(s)", titles)  # "Failed to load resource" is not double-counted
+        self.assertIn("No HTTPS", titles)
+        fallback = report.fallback_writeup(bad)
+        self.assertEqual(len(fallback["fixes"]), 3)
+
+    def test_bot_protection_detection(self) -> None:
+        blocked = {"status": 498, "seo": {"title": "", "textLength": 120}}
+        self.assertTrue(report.blocked_by_bot_protection(blocked))
+        self.assertTrue(report.blocked_by_bot_protection({"status": 200, "seo": {"title": "Just a moment..."}}))
+        self.assertFalse(report.blocked_by_bot_protection({"status": 200, "seo": {"title": "Cafe", "textLength": 9000}}))
+
+    def test_language_detection(self) -> None:
+        self.assertEqual(site_doctor.detect_language("check my site"), "English")
+        self.assertEqual(site_doctor.detect_language("проверь сайт"), "Russian")
+        self.assertEqual(site_doctor.detect_language("сайтымды тексеріңізші"), "Kazakh")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

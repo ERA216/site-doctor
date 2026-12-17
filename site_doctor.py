@@ -1,0 +1,468 @@
+"""
+Site Doctor: the specialist behind the ASI:One agent.
+
+Flow for one message:
+  1. find a website link in the text (``shop.kz``, ``https://…``) and make sure it is a
+     public address (no localhost / private networks);
+  2. open it in real Chrome — on the Luxor Sandbox VM when it is available, otherwise in
+     the local Chrome fallback — desktop + mobile, with timings, errors and link checks;
+  3. score it with deterministic rules (report.analyze) and ask the LLM for a short,
+     plain-language write-up of the top 3 fixes, using the screenshots;
+  4. reply in markdown, in the user's language.
+
+Messages without a link: "details" lists every finding of the last check, other
+questions are answered by the LLM using the last report as context, and anything else
+gets a short how-to.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import logging
+import os
+import re
+import socket
+import time
+from collections import OrderedDict
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
+from local_browser import LocalBrowser
+from luxor_browser import BROWSER as LUXOR, BrowserUnavailable
+from report import (
+    AREA_MAX,
+    analyze,
+    band,
+    blocked_by_bot_protection,
+    candidate_models,
+    llm_text,
+    unreachable_reason,
+    write_report,
+)
+
+LOGGER = logging.getLogger("site_doctor")
+
+def _int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw.isdigit() else default
+
+
+# ---------------------------------------------------------------- language & labels
+
+_KAZAKH = set("әғқңөұүһіӘҒҚҢӨҰҮҺІ")
+
+
+def detect_language(text: str) -> str:
+    """Return the reply language name for the LLM and the label set key."""
+    if any(ch in _KAZAKH for ch in text):
+        return "Kazakh"
+    if re.search(r"[Ѐ-ӿ]", text):
+        return "Russian"
+    return "English"
+
+
+def _labels_key(language: str) -> str:
+    return "ru" if language in ("Russian", "Kazakh") else "en"
+
+
+LABELS = {
+    "en": {
+        "score": "Health score", "fixes": "Top 3 fixes", "vitals": "Vitals",
+        "main": "Main content", "weight": "page weight", "req": "requests",
+        "fits": "fits the screen ✅", "overflow": "wider than the screen ❌", "mobile": "Mobile",
+        "js": "JS errors", "failed": "failed files", "broken": "Broken links", "of": "of",
+        "shots": "Screenshots", "m_shot": "📱 phone", "d_shot": "🖥 desktop",
+        "checked_luxor": "Checked live in real Chrome on a Luxor cloud VM · desktop + phone",
+        "checked_local": "Checked live in real Chrome · desktop + phone",
+        "footer": "Reply **details** for every finding, ask me anything about it, or send another link.",
+        "bands": {"healthy": "healthy", "needs work": "needs work", "struggling": "struggling", "critical": "critical"},
+        "details_title": "All findings", "no_issues": "No problems found — nice work!",
+        "fix_label": "Fix",
+    },
+    "ru": {
+        "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "vitals": "Показатели",
+        "main": "Основной контент", "weight": "вес страницы", "req": "запросов",
+        "fits": "помещается в экран ✅", "overflow": "шире экрана ❌", "mobile": "Телефон",
+        "js": "Ошибки JS", "failed": "не загрузились", "broken": "Битые ссылки", "of": "из",
+        "shots": "Скриншоты", "m_shot": "📱 телефон", "d_shot": "🖥 компьютер",
+        "checked_luxor": "Проверено вживую в настоящем Chrome в облачной VM Luxor · компьютер + телефон",
+        "checked_local": "Проверено вживую в настоящем Chrome · компьютер + телефон",
+        "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку.",
+        "bands": {"healthy": "всё хорошо", "needs work": "есть что улучшить", "struggling": "много проблем", "critical": "критично"},
+        "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
+        "fix_label": "Как исправить",
+    },
+}
+
+HELP = {
+    "en": (
+        "### 🩺 Site Doctor\n\n"
+        "Send me any website link — for example `shop.kz` or `https://yoursite.com`.\n\n"
+        "In about 15 seconds I open it in a **real Chrome browser** (desktop + phone) and tell you what is "
+        "hurting your visitors: **speed, mobile layout, JavaScript errors, broken links and basics** — "
+        "with a health score, screenshots and **3 concrete fixes**."
+    ),
+    "ru": (
+        "### 🩺 Site Doctor\n\n"
+        "Пришлите ссылку на любой сайт — например `shop.kz` или `https://вашсайт.kz`.\n\n"
+        "Примерно за 15 секунд я открою его в **настоящем Chrome** (компьютер + телефон) и расскажу, что мешает "
+        "вашим посетителям: **скорость, мобильная версия, ошибки JavaScript, битые ссылки и основы** — "
+        "с оценкой, скриншотами и **3 конкретными исправлениями**."
+    ),
+}
+
+UNREACHABLE = {
+    "en": {
+        "dns": "This domain does not exist or its DNS is broken — visitors get “site can’t be reached”. Check the spelling or your domain/DNS settings.",
+        "ssl": "The site has an SSL certificate problem — browsers show a scary security warning and most visitors leave. Renew or fix the certificate.",
+        "refused": "The server refused the connection — the site is down for everyone right now. Check your hosting.",
+        "timeout": "The site did not answer within the time limit. Either it is very slow (phone visitors would give up too: check your hosting and page weight) or it is holding back repeated automated checks. Try again in a few minutes.",
+        "other": "The site could not be opened in a real browser.",
+        "title": "Couldn’t open",
+    },
+    "ru": {
+        "dns": "Такого домена нет или сломан DNS — посетители видят «Не удаётся получить доступ к сайту». Проверьте адрес или настройки домена.",
+        "ssl": "У сайта проблема с SSL-сертификатом — браузер показывает предупреждение, и большинство посетителей уходят. Обновите сертификат.",
+        "refused": "Сервер отказал в подключении — сайт сейчас не работает ни у кого. Проверьте хостинг.",
+        "timeout": "Сайт не ответил за отведённое время. Либо он очень медленный (посетители с телефонов тоже не дождутся: проверьте хостинг и вес страницы), либо притормаживает частые автоматические проверки. Попробуйте ещё раз через несколько минут.",
+        "other": "Не удалось открыть сайт в настоящем браузере.",
+        "title": "Не удалось открыть",
+    },
+}
+
+# ---------------------------------------------------------------- links
+
+_NOT_TLDS = {"js", "ts", "py", "html", "htm", "php", "css", "json", "txt", "md", "png", "jpg", "jpeg",
+             "gif", "svg", "pdf", "exe", "zip", "csv", "xml", "yml", "yaml", "doc", "docx", "xls", "xlsx"}
+_URL_RE = re.compile(
+    r"(?<![@\w.])((?:https?://)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24})(?::\d{2,5})?(?:[/?#][^\s<>\"'`]*)?)",
+    re.IGNORECASE,
+)
+_ALLOWED_PORTS = {None, 80, 443, 8080, 8443}
+
+
+_SCHEME_URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
+_TRAILING = ".,;:!?)]}»”'\""
+
+
+def extract_url(text: str) -> str:
+    """First website link in the text, normalised to https://… ; empty if none.
+    Links with an explicit scheme are always taken (even http://localhost) so the safety
+    check can refuse them with a clear message instead of ignoring them."""
+    explicit = _SCHEME_URL_RE.search(text or "")
+    if explicit:
+        return explicit.group(0).rstrip(_TRAILING)
+    for match in _URL_RE.finditer(text or ""):
+        raw, tld = match.group(1), match.group(2).lower()
+        raw = raw.rstrip(_TRAILING)
+        if not raw.lower().startswith(("http://", "https://")):
+            if tld in _NOT_TLDS:
+                continue
+            raw = "https://" + raw
+        return raw
+    return ""
+
+
+def is_public_url(url: str) -> bool:
+    """Reject localhost, private networks and odd ports (protects the browser host)."""
+    try:
+        p = urlparse(url)
+        port = p.port
+    except ValueError:
+        return False
+    host = (p.hostname or "").lower().rstrip(".")
+    if p.scheme not in ("http", "https") or not host or port not in _ALLOWED_PORTS:
+        return False
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".intranet")):
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        pass
+    return "." in host
+
+
+def resolves_to_public(host: str) -> bool:
+    """False if the name points at a private/loopback address (DNS-rebinding guard).
+    True when DNS fails: the browser then reports the domain as unreachable."""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return True
+    for info in infos:
+        try:
+            if not ipaddress.ip_address(info[4][0]).is_global:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+# ---------------------------------------------------------------- rendering
+
+def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
+    v = analysis["vitals"]
+    parts = []
+    if v.get("main_content_s") is not None:
+        parts.append(f"⚡ {L['main']}: **{v['main_content_s']} s** · 📦 {L['weight']} {v['weight_mb']} MB, {v['requests']} {L['req']}")
+    mobile = L["fits"] if v.get("mobile_fits") else L["overflow"] if v.get("mobile_fits") is False else "—"
+    parts.append(f"📱 {L['mobile']}: {mobile} · 🐞 {L['js']}: {v['js_errors']} · ❌ {L['failed']}: {v['failed_files']}")
+    if v.get("links_checked"):
+        parts.append(f"🔗 {L['broken']}: {v['broken_links']} {L['of']} {v['links_checked']}")
+    return parts
+
+
+def render_report(data: dict, analysis: dict, writeup: dict, language: str, seconds: float) -> str:
+    # The rule-based fallback text is English, so keep the whole reply in one language then.
+    L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
+    emoji, word = band(analysis["score"])
+    host = urlparse(data.get("finalUrl") or data.get("url") or "").netloc.removeprefix("www.")
+    checked = L["checked_luxor"] if data.get("engine") == "luxor-vm-chrome" else L["checked_local"]
+    lines = [
+        f"### 🩺 Site Doctor: {host}",
+        f"**{L['score']}: {analysis['score']}/100** {emoji} {L['bands'][word]}",
+        f"_{checked} · {seconds:.1f} s_",
+        "",
+        writeup["verdict"],
+        "",
+        f"**{L['fixes']}**",
+    ]
+    for idx, fix in enumerate(writeup["fixes"], start=1):
+        lines.append(f"{idx}. **{fix['title']}** — {fix['why']}")
+        if fix.get("how"):
+            lines.append(f"   ↳ {fix['how']}")
+    lines += ["", f"**{L['vitals']}**"] + _fmt_vitals(analysis, L)
+    if writeup.get("visual"):
+        lines += ["", f"👁 {writeup['visual']}"]
+    # Only absolute links can be opened from a chat (relative ones are for the web API).
+    shots = {k: v for k, v in (data.get("shots") or {}).items() if str(v).startswith("http")}
+    if shots:
+        links = []
+        if shots.get("mobile"):
+            links.append(f"[{L['m_shot']}]({shots['mobile']})")
+        if shots.get("desktop"):
+            links.append(f"[{L['d_shot']}]({shots['desktop']})")
+        lines += ["", f"📸 {L['shots']}: " + " · ".join(links)]
+    lines += ["", f"_{L['footer']}_"]
+    return "\n".join(lines)
+
+
+def render_details(last: dict) -> str:
+    L = LABELS["en"]  # findings are written in English; other languages get a model translation
+    host = urlparse(last["url"]).netloc.removeprefix("www.")
+    issues = last["analysis"]["issues"]
+    lines = [f"### 🩺 {L['details_title']}: {host} ({last['analysis']['score']}/100)", ""]
+    if not issues:
+        lines.append(L["no_issues"])
+    for idx, issue in enumerate(issues, start=1):
+        lines.append(f"{idx}. **{issue['title']}** _({issue['area']}, −{issue['penalty']})_")
+        lines.append(f"   {issue['detail']}")
+        lines.append(f"   ↳ {L['fix_label']}: {issue['fix']}")
+    areas = " · ".join(f"{k} {v}" for k, v in last["analysis"]["areas"].items())
+    lines += ["", f"`{areas}`"]
+    return "\n".join(lines)
+
+
+BLOCKED = {
+    "en": ("### 🩺 Site Doctor: {host} 🛡\n\n"
+           "This site answered my browser with an **anti-bot check** (HTTP {status}) instead of the page, "
+           "so I can't measure it fairly. Real visitors usually see the normal site.\n\n"
+           "_If this is your site, allow-list automated checks or send me another page._"),
+    "ru": ("### 🩺 Site Doctor: {host} 🛡\n\n"
+           "Сайт показал моему браузеру **защиту от ботов** (HTTP {status}) вместо страницы, "
+           "поэтому честно измерить его не получится. Обычные посетители, как правило, видят нормальный сайт.\n\n"
+           "_Если это ваш сайт — разрешите автоматические проверки или пришлите другую страницу._"),
+}
+
+
+BLOCKED_PLAIN = {
+    "en": "This site answered a real browser with an anti-bot check (HTTP {status}) instead of the page, "
+          "so it can't be measured fairly. Real visitors usually see the normal site.",
+    "ru": "Сайт показал браузеру защиту от ботов (HTTP {status}) вместо страницы, поэтому честно измерить "
+          "его не получится. Обычные посетители, как правило, видят нормальный сайт.",
+}
+
+
+def render_blocked(data: dict, url: str, language: str) -> str:
+    host = urlparse(data.get("finalUrl") or url).netloc.removeprefix("www.")
+    return BLOCKED[_labels_key(language)].format(host=host, status=data.get("status") or "?")
+
+
+def render_unreachable(data: dict, url: str, language: str) -> str:
+    U = UNREACHABLE[_labels_key(language)]
+    host = urlparse(url).netloc
+    reason = unreachable_reason(data)
+    return f"### 🩺 Site Doctor: {U['title']} {host} 🔴\n\n{U[reason]}\n\n`{(data.get('error') or '')[:160]}`"
+
+
+# ---------------------------------------------------------------- the specialist
+
+DETAIL_WORDS = {"details", "detail", "more", "all", "full", "подробнее", "подробно", "детали", "все", "толығырақ"}
+_MAX_MEMORY = 256
+
+
+class SiteDoctor:
+    def __init__(self) -> None:
+        self.mode = os.getenv("BROWSER_BACKEND", "auto").strip().lower() or "auto"
+        self.luxor = LUXOR
+        self.local = LocalBrowser()
+        self._last: OrderedDict[str, dict] = OrderedDict()
+
+    def start(self) -> None:
+        """Warm up the Luxor VM in the background (no-op in local mode)."""
+        if self.mode in ("auto", "luxor") and os.getenv("LUXOR_API_KEY", "").strip():
+            self.luxor.warm_up_in_background()
+
+    def engine_status(self) -> str:
+        if self.mode != "local" and self.luxor.ready:
+            return "luxor-vm-chrome"
+        if self.mode != "luxor" and self.local.available:
+            return "local-chrome"
+        return "unavailable"
+
+    async def _probe(self, url: str, budget_ms: int) -> dict:
+        if self.mode != "local" and self.luxor.ready:
+            try:
+                data = await asyncio.to_thread(self.luxor.probe, url, budget_ms)
+                data["engine"] = "luxor-vm-chrome"
+                return data
+            except BrowserUnavailable as exc:
+                LOGGER.warning("Luxor probe failed: %s", exc)
+                if self.mode == "luxor":
+                    raise
+        if self.mode != "luxor" and self.local.available:
+            data = await self.local.probe(url, budget_ms)
+            data["engine"] = "local-chrome"
+            return data
+        raise BrowserUnavailable(self.luxor.last_error or "no browser available yet")
+
+    def _remember(self, sender: str, record: dict) -> None:
+        self._last[sender] = record
+        self._last.move_to_end(sender)
+        while len(self._last) > _MAX_MEMORY:
+            self._last.popitem(last=False)
+
+    def last_report(self, sender: str) -> dict | None:
+        return self._last.get(sender)
+
+    async def check(self, url: str, user_text: str, sender: str, deadline_s: float,
+                    language: str | None = None) -> dict:
+        """Check one website. Returns chat markdown in ``text`` and the same result as
+        structured data in ``report`` (used by the web API / companion page)."""
+        started = time.perf_counter()
+        language = language or detect_language(user_text)
+        lk = _labels_key(language)
+        host = urlparse(url).hostname or ""
+        base = {"url": url, "host": host.removeprefix("www."), "language": language,
+                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        if not is_public_url(url) or not await asyncio.to_thread(resolves_to_public, host):
+            msg = {"en": "I can only check public websites (not localhost or private network addresses).",
+                   "ru": "Я проверяю только публичные сайты (не localhost и не адреса внутренних сетей)."}
+            return {"text": msg[lk], "model": "rules", "status": "rejected",
+                    "report": {**base, "status": "rejected", "message": msg[lk]}}
+
+        # ~7 s for the browser (hard stop +2 s), ~3-4 s for the write-up, rest is margin.
+        # PROBE_BUDGET_MS raises it a little on slower hosts (sequential desktop + phone passes).
+        target_ms = _int_env("PROBE_BUDGET_MS", 7000)
+        probe_budget = int(max(4500, min(target_ms, (deadline_s - 6.5) * 1000)))
+        data = await self._probe(url, probe_budget)
+        engine = data.get("engine")
+        if not data.get("ok"):
+            reason = unreachable_reason(data)
+            return {"text": render_unreachable(data, url, language), "model": "rules",
+                    "status": "unreachable", "engine": engine,
+                    "report": {**base, "status": "unreachable", "reason": reason, "engine": engine,
+                               "message": UNREACHABLE[lk][reason], "error": (data.get("error") or "")[:200]}}
+        if blocked_by_bot_protection(data):
+            text = render_blocked(data, url, language)
+            return {"text": text, "model": "rules", "status": "blocked", "engine": engine,
+                    "report": {**base, "status": "blocked", "engine": engine, "http_status": data.get("status"),
+                               "message": BLOCKED_PLAIN[lk].format(status=data.get("status") or "?")}}
+
+        analysis = analyze(data)
+        llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
+        writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
+        seconds = time.perf_counter() - started
+        LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s",
+                    host, analysis["score"], data.get("elapsedMs"),
+                    writeup.get("model"), writeup.get("llm_ms", "-"), seconds)
+        text = render_report(data, analysis, writeup, language, seconds)
+
+        compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
+        self._remember(sender, {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
+                                "writeup": writeup, "language": language, "ts": time.time()})
+        emoji, word = band(analysis["score"])
+        report = {
+            **base,
+            "status": "completed",
+            "final_url": data.get("finalUrl") or url,
+            "http_status": data.get("status"),
+            "score": analysis["score"],
+            "band": word,
+            "band_emoji": emoji,
+            "areas": {k: {"score": v, "max": AREA_MAX[k]} for k, v in analysis["areas"].items()},
+            "vitals": analysis["vitals"],
+            "verdict": writeup["verdict"],
+            "fixes": writeup["fixes"],
+            "visual": writeup.get("visual", ""),
+            "issues": analysis["issues"],
+            "shots": data.get("shots") or {},
+            "engine": engine,
+            "model": writeup.get("model", "rules"),
+            "seconds": round(seconds, 1),
+        }
+        return {"text": text, "model": writeup.get("model", "rules"), "status": "completed",
+                "engine": engine, "score": analysis["score"], "report": report}
+
+    async def answer(self, user_text: str, sender: str, history: list[dict] | None) -> dict:
+        language = detect_language(user_text)
+        last = self.last_report(sender)
+        words = set(re.findall(r"[\w]+", user_text.lower()))
+        if last and words & DETAIL_WORDS and len(words) <= 4:
+            details = render_details(last)
+            if language != "English" and candidate_models():
+                try:
+                    translated = await asyncio.to_thread(
+                        llm_text,
+                        f"Translate this website report into {language}. Keep the markdown, emoji, numbers, "
+                        "file names, URLs and HTML/code snippets exactly as they are. Output only the translation.",
+                        details, 7.0,
+                    )
+                    return {"text": translated["text"], "model": translated["model"], "status": "completed"}
+                except Exception as exc:  # noqa: BLE001 - English details are fine as a fallback
+                    LOGGER.warning("Details translation failed: %s", str(exc)[:160])
+            return {"text": details, "model": "rules", "status": "completed"}
+        if last and candidate_models():
+            context = {
+                "site": last["url"], "score": last["analysis"]["score"], "areas": last["analysis"]["areas"],
+                "vitals": last["analysis"]["vitals"], "findings": last["analysis"]["issues"][:10],
+                "biggest_files": (last["data"].get("desktop") or {}).get("biggest", []),
+                "console_errors": (last["data"].get("desktop") or {}).get("consoleErrors", [])[:5],
+            }
+            system = (
+                "You are Site Doctor, a friendly website QA expert for small business owners. "
+                "Answer the user's question about the website check below in at most 120 words, "
+                f"in {language}. Use only these real measurements; never invent numbers. "
+                "If they ask how to fix something, give concrete steps.\n\nCHECK RESULT:\n"
+                + json.dumps(context, ensure_ascii=False)
+            )
+            result = await asyncio.to_thread(llm_text, system, user_text, 9.0, history)
+            return {"text": result["text"], "model": result["model"], "status": "completed"}
+        return {"text": HELP[_labels_key(language)], "model": "rules", "status": "help"}
+
+    async def handle(self, user_text: str, *, sender: str, history: list[dict] | None = None,
+                     deadline_s: float = 15.0) -> dict:
+        started = time.perf_counter()
+        url = extract_url(user_text)
+        if url:
+            result = await self.check(url, user_text, sender, deadline_s)
+        else:
+            result = await self.answer(user_text, sender, history)
+        result["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        result["markdown"] = True
+        return result
+
+
+DOCTOR = SiteDoctor()

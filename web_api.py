@@ -1,0 +1,244 @@
+"""
+Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for judges.
+
+    GET  /api/health                    -> {"ok": true, "browser": ..., "model": ...}
+    GET  /api/check?url=shop.kz&lang=ru -> full report as JSON
+    POST /api/check  {"url": "...", "lang": "en|ru|kk"}
+    GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
+    GET  /sample/<desktop|mobile>.jpg   permanent screenshots of the sample report (kaspi.kz)
+    GET  /                              -> tiny built-in tester page
+
+CORS is open so a page on another domain (app.shelled.ai previews) can call it.
+Checks are limited per visitor and run at most two at a time (one real Chrome each).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import threading
+import time
+from collections import defaultdict, deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from local_browser import SHOTS_DIR
+from luxor_browser import BrowserUnavailable
+from report import candidate_models
+from site_doctor import DOCTOR, extract_url
+
+LOGGER = logging.getLogger("site_doctor.web")
+
+LANGS = {"en": "English", "ru": "Russian", "kk": "Kazakh", "kz": "Kazakh"}
+MAX_PARALLEL = int(os.getenv("WEB_MAX_PARALLEL", "2") or 2)
+PER_MINUTE = int(os.getenv("WEB_CHECKS_PER_MINUTE", "6") or 6)
+DEADLINE_S = 15.0
+_SHOT_RE = re.compile(r"^/r/([a-f0-9]{8,32})/(desktop|mobile)\.jpg$")
+_SAMPLE_RE = re.compile(r"^/sample/(desktop|mobile)\.jpg$")
+SAMPLE_DIR = Path(__file__).resolve().parent / "static" / "sample"
+
+_slots = threading.BoundedSemaphore(MAX_PARALLEL)
+_recent: dict[str, deque] = defaultdict(deque)
+_recent_lock = threading.Lock()
+
+TESTER_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Doctor API</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1d2433}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #c9cfdb}button{background:#1d6ef2;color:#fff;border:0;cursor:pointer}
+pre{background:#f4f6fa;padding:12px;border-radius:8px;overflow:auto;max-height:420px;font-size:13px}</style></head>
+<body><h1>🩺 Site Doctor API</h1>
+<p>Checks any public website in real Chrome (desktop + phone) and returns a health score with 3 concrete fixes.
+Chat with the agent in ASI:One, or try the API here.</p>
+<form id="f"><input id="u" placeholder="kaspi.kz" size="32" required> <button>Check</button></form>
+<p id="s"></p><pre id="o">GET /api/check?url=example.com&amp;lang=en</pre>
+<script>
+f.onsubmit=async e=>{e.preventDefault();s.textContent='Checking in real Chrome… (~10 s)';o.textContent='';
+const r=await fetch('/api/check?url='+encodeURIComponent(u.value));const j=await r.json();
+s.textContent=j.score!=null?('Score '+j.score+'/100 — '+j.verdict):(j.message||j.error||'');o.textContent=JSON.stringify(j,null,1)};
+</script></body></html>"""
+
+
+def _client_key(handler: BaseHTTPRequestHandler) -> str:
+    forwarded = handler.headers.get("X-Forwarded-For", "")
+    ip = forwarded.split(",")[0].strip() if forwarded else handler.client_address[0]
+    return hashlib.sha256(ip.encode()).hexdigest()[:16]  # never keep raw IPs
+
+
+def _rate_limited(key: str) -> bool:
+    now = time.monotonic()
+    with _recent_lock:
+        q = _recent[key]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= PER_MINUTE:
+            return True
+        q.append(now)
+        return False
+
+
+def _absolute(shots: dict, base: str) -> dict:
+    return {k: (v if str(v).startswith("http") else f"{base}{v}") for k, v in (shots or {}).items()}
+
+
+def run_check(url_text: str, lang: str, client: str, base_url: str) -> tuple[int, dict]:
+    """Run one website check for the API. Returns (http_status, json_body)."""
+    url = extract_url(url_text or "")
+    if not url:
+        return 400, {"status": "error", "error": "bad_url", "message": "Send a website address, e.g. shop.kz"}
+    language = LANGS.get((lang or "en").lower()[:2], "English")
+    if not _slots.acquire(timeout=20):
+        return 429, {"status": "error", "error": "busy", "message": "Too many checks right now, try again in a minute."}
+    started = time.perf_counter()
+    try:
+        result = asyncio.run(
+            asyncio.wait_for(
+                DOCTOR.check(url, url_text, f"web:{client}", DEADLINE_S - 0.5, language=language),
+                timeout=DEADLINE_S,
+            )
+        )
+    except asyncio.TimeoutError:
+        return 504, {"status": "error", "error": "timeout", "url": url,
+                     "message": "The website did not finish loading within 15 seconds."}
+    except BrowserUnavailable as exc:
+        LOGGER.warning("Browser unavailable: %s", exc)
+        return 503, {"status": "error", "error": "browser_unavailable", "message": "The browser is warming up, try again shortly."}
+    except Exception as exc:  # noqa: BLE001
+        LOGGER.error("API check failed: %s: %s", type(exc).__name__, exc)
+        return 500, {"status": "error", "error": "internal", "message": "The check failed, please try again."}
+    finally:
+        _slots.release()
+    report = dict(result.get("report") or {})
+    if report.get("shots"):
+        report["shots"] = _absolute(report["shots"], base_url)
+    report["latency_ms"] = int((time.perf_counter() - started) * 1000)
+    return 200, report
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SiteDoctor/1.0"
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A002 - quiet access log
+        return
+
+    def _base_url(self) -> str:
+        public = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+        if public:
+            return public
+        proto = self.headers.get("X-Forwarded-Proto", "http").split(",")[0].strip()
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost"
+        return f"{proto}://{host}"
+
+    def _cors(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        # Lets an https page (e.g. a Shelled preview) call this API on the builder's own machine.
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+
+    def _send(self, status: int, body: bytes, ctype: str, cache: str = "no-store") -> None:
+        self.send_response(status)
+        self._cors()
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status: int, payload: dict) -> None:
+        self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        self._cors()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self.do_GET()
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path in ("/", "/index.html"):
+            return self._send(200, TESTER_PAGE.encode("utf-8"), "text/html; charset=utf-8", "public, max-age=300")
+        if path == "/api/health":
+            models = candidate_models()
+            return self._json(200, {"ok": True, "service": "site-doctor", "browser": DOCTOR.engine_status(),
+                                    "model": models[0] if models else "rules"})
+        if path == "/api/check":
+            q = parse_qs(parsed.query)
+            return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0])
+        match = _SHOT_RE.match(path)
+        if match:
+            file = SHOTS_DIR / "r" / match.group(1) / f"{match.group(2)}.jpg"
+            if file.is_file():
+                return self._send(200, file.read_bytes(), "image/jpeg", "public, max-age=604800, immutable")
+        match = _SAMPLE_RE.match(path)
+        if match:
+            file = SAMPLE_DIR / f"{match.group(1)}.jpg"
+            if file.is_file():
+                return self._send(200, file.read_bytes(), "image/jpeg", "public, max-age=86400")
+        return self._json(404, {"status": "error", "error": "not_found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if urlparse(self.path).path != "/api/check":
+            return self._json(404, {"status": "error", "error": "not_found"})
+        try:
+            length = min(int(self.headers.get("Content-Length", "0") or 0), 4096)
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._json(400, {"status": "error", "error": "bad_json"})
+        if not isinstance(body, dict):
+            return self._json(400, {"status": "error", "error": "bad_json"})
+        return self._check(str(body.get("url", "")), str(body.get("lang", "en")))
+
+    def _check(self, url_text: str, lang: str) -> None:
+        client = _client_key(self)
+        if _rate_limited(client):
+            return self._json(429, {"status": "error", "error": "rate_limited",
+                                    "message": f"Up to {PER_MINUTE} checks per minute, please wait a bit."})
+        status, payload = run_check(url_text[:500], lang, client, self._base_url())
+        return self._json(status, payload)
+
+
+def start_web_api(port: int | None = None, host: str | None = None) -> ThreadingHTTPServer | None:
+    """Start the API in a background thread. Port: $PORT (hosting) or $WEB_PORT (default 8080).
+    Binds to 0.0.0.0 on hosting ($PORT set), otherwise to 127.0.0.1 unless $WEB_HOST says otherwise."""
+    if port is None:
+        raw = os.getenv("PORT", "").strip() or os.getenv("WEB_PORT", "8080").strip()
+        if not raw.isdigit() or raw == "0":
+            return None
+        port = int(raw)
+    if host is None:
+        host = os.getenv("WEB_HOST", "").strip() or ("0.0.0.0" if os.getenv("PORT", "").strip() else "127.0.0.1")
+    (SHOTS_DIR / "r").mkdir(parents=True, exist_ok=True)
+    try:
+        server = ThreadingHTTPServer((host, port), Handler)
+    except OSError as exc:
+        LOGGER.error("Web API could not start on %s:%s: %s", host, port, exc)
+        return None
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, name="web-api", daemon=True).start()
+    LOGGER.info("Web API listening on http://%s:%s", host, server.server_address[1])
+    return server
+
+
+if __name__ == "__main__":  # run only the web API (no uAgent), for local testing
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
+    DOCTOR.start()
+    srv = start_web_api()
+    if srv:
+        try:
+            threading.Event().wait()
+        except KeyboardInterrupt:
+            srv.shutdown()

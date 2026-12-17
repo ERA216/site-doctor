@@ -1,0 +1,102 @@
+{
+  "url": "https://kaspi.kz",
+  "host": "kaspi.kz",
+  "language": "English",
+  "checked_at": "2026-12-16T18:58:16+00:00",
+  "status": "completed",
+  "final_url": "https://kaspi.kz/kz",
+  "http_status": 200,
+  "score": 92,
+  "band": "healthy",
+  "band_emoji": "🟢",
+  "areas": {
+    "speed": {
+      "score": 31,
+      "max": 35
+    },
+    "mobile": {
+      "score": 25,
+      "max": 25
+    },
+    "errors": {
+      "score": 20,
+      "max": 20
+    },
+    "basics": {
+      "score": 8,
+      "max": 12
+    },
+    "security": {
+      "score": 8,
+      "max": 8
+    }
+  },
+  "vitals": {
+    "main_content_s": 2.3,
+    "weight_mb": 5.0,
+    "requests": 69,
+    "mobile_fits": true,
+    "js_errors": 0,
+    "failed_files": 0,
+    "broken_links": 0,
+    "links_checked": 30,
+    "https": true
+  },
+  "verdict": "Your website is functional but suffers from heavy image files and missing technical tags that hinder performance and accessibility.",
+  "fixes": [
+    {
+      "title": "Reduce page size",
+      "why": "Heavy pages load slowly on mobile, causing visitors to leave before seeing your content.",
+      "how": "Compress large images like Holidays.png and TV.png, and lazy-load images that are not immediately visible."
+    },
+    {
+      "title": "Add main heading",
+      "why": "Search engines struggle to understand your page's purpose without a clear H1 tag.",
+      "how": "Wrap your primary page title in a single <h1> tag at the top of the content."
+    },
+    {
+      "title": "Add alt text to images",
+      "why": "Missing descriptions make your site inaccessible to visually impaired users and invisible to search engine image searches.",
+      "how": "Add descriptive 'alt' attributes to all images, especially those representing services or products."
+    }
+  ],
+  "visual": "The layout is clean and organized, but the mobile view could benefit from better spacing and clearer hierarchy for service icons.",
+  "issues": [
+    {
+      "area": "speed",
+      "penalty": 4,
+      "title": "Heavy page: 5.0 MB",
+      "detail": "Phones on mobile data download 5.0 MB to open this page. Biggest: kaspi.kz/…/Holidays.png (486 KB), kaspi.kz/…/TV.png (391 KB).",
+      "fix": "Compress images, lazy-load anything below the fold and drop unused scripts."
+    },
+    {
+      "area": "basics",
+      "penalty": 2,
+      "title": "No main heading (H1)",
+      "detail": "Search engines and screen readers can't tell what the page is about.",
+      "fix": "Wrap the main headline in a single <h1>."
+    },
+    {
+      "area": "basics",
+      "penalty": 1,
+      "title": "Page language not set",
+      "detail": "Translators and screen readers may guess wrong.",
+      "fix": "Add lang=\"…\" to the <html> tag."
+    },
+    {
+      "area": "basics",
+      "penalty": 1,
+      "title": "7 images without alt text",
+      "detail": "Search engines and blind visitors can't read these images.",
+      "fix": "Add short alt descriptions to meaningful images."
+    }
+  ],
+  "shots": {
+    "desktop": "https://site-doctor-production.up.railway.app/sample/desktop.jpg",
+    "mobile": "https://site-doctor-production.up.railway.app/sample/mobile.jpg"
+  },
+  "engine": "local-chrome",
+  "model": "gemini-3.1-flash-lite",
+  "seconds": 9.1,
+  "latency_ms": 9103
+}

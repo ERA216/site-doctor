@@ -1,0 +1,414 @@
+﻿"""
+Turns raw probe measurements into a health score, ranked findings and a short report.
+
+The score and findings are deterministic (rules over real measurements), so numbers
+are never invented. Gemini (or any OpenAI-compatible model from llm_client) only
+rewrites the top fixes in plain words, in the user's language, and adds what it
+can see in the screenshots. If the model is slow or fails, the rule-based text is used.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import asdict, dataclass
+from typing import Any, Callable, TypeVar
+from urllib.parse import urlparse
+
+from llm_client import resolve_llm_config
+
+LOGGER = logging.getLogger("site_doctor.report")
+T = TypeVar("T")
+
+AREA_MAX = {"speed": 35, "mobile": 25, "errors": 20, "basics": 12, "security": 8}
+
+
+@dataclass
+class Issue:
+    area: str
+    penalty: int
+    title: str
+    detail: str
+    fix: str
+
+
+def _host(url: str) -> str:
+    return urlparse(url or "").netloc.removeprefix("www.") or url
+
+
+def _short_url(url: str, n: int = 60) -> str:
+    p = urlparse(url or "")
+    tail = (p.path or "/").rsplit("/", 1)[-1] or p.path or "/"
+    text = f"{p.netloc}/…/{tail}" if p.path.count("/") > 1 else f"{p.netloc}{p.path}"
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def main_content_ms(data: dict) -> int:
+    d = data.get("desktop") or {}
+    return int(d.get("lcp") or d.get("load") or d.get("wallLoadMs") or 0)
+
+
+def analyze(data: dict) -> dict:
+    """Score a successful probe result. Returns score, per-area scores, issues and vitals."""
+    d = data.get("desktop") or {}
+    m = data.get("mobile") or {}
+    seo = data.get("seo") or {}
+    links = data.get("links") or {}
+    issues: list[Issue] = []
+
+    # ---- Speed ----
+    lcp = main_content_ms(data)
+    biggest = [b for b in (d.get("biggest") or []) if b.get("kb", 0) >= 150]
+    heavy_hint = ""
+    if biggest:
+        b = biggest[0]
+        heavy_hint = f" The heaviest file is {_short_url(b['url'])} ({b['kb']} KB)."
+    if lcp >= 2550:  # shown rounded to 0.1 s, so 2.5 s never reads as "too slow"
+        penalty = 8 if lcp <= 4000 else 15 if lcp <= 6000 else 22
+        el = d.get("lcpEl") or ""
+        if d.get("lcpUrl") or el.startswith("img"):
+            fix = "Compress and resize the main image (WebP/AVIF, ≤200 KB) and add fetchpriority=\"high\" to it."
+        else:
+            fix = "Cut render-blocking scripts and styles above the fold; defer non-critical JavaScript."
+        issues.append(Issue("speed", penalty, f"Main content appears after {lcp / 1000:.1f} s",
+                            f"Visitors wait {lcp / 1000:.1f} s before they see the main content (good is under 2.5 s).{heavy_hint}", fix))
+    # Server think time (request sent -> first byte); falls back to full TTFB when unknown.
+    server_ms = int(d.get("serverMs") or 0)
+    ttfb = int(d.get("ttfb") or 0)
+    slow_server = server_ms > 1000 if server_ms else ttfb > 1800
+    if slow_server:
+        wait = server_ms or ttfb
+        issues.append(Issue("speed", 5, f"Slow server response ({wait / 1000:.1f} s)",
+                            f"The server takes {wait / 1000:.1f} s to start answering.",
+                            "Enable page caching or a CDN (e.g. Cloudflare) and check slow database queries."))
+    mb = (d.get("bytes") or 0) / 1_048_576
+    if mb > 2.5:
+        penalty = 4 if mb <= 5 else 8
+        names = ", ".join(f"{_short_url(b['url'], 40)} ({b['kb']} KB)" for b in biggest[:2])
+        issues.append(Issue("speed", penalty, f"Heavy page: {mb:.1f} MB",
+                            f"Phones on mobile data download {mb:.1f} MB to open this page." + (f" Biggest: {names}." if names else ""),
+                            "Compress images, lazy-load anything below the fold and drop unused scripts."))
+    if (d.get("requests") or 0) > 120:
+        issues.append(Issue("speed", 3, f"{d['requests']} network requests",
+                            "Every request adds delay, especially on mobile networks.",
+                            "Bundle scripts, remove unused trackers and plugins."))
+    cls = float(d.get("cls") or 0)
+    if cls > 0.1:
+        issues.append(Issue("speed", 3, "Layout jumps while loading",
+                            f"Content shifts as the page loads (CLS {cls:.2f}, good is under 0.1), so people mis-tap.",
+                            "Set width and height on images and reserve space for banners and embeds."))
+
+    # ---- Mobile ----
+    if not seo.get("viewport"):
+        issues.append(Issue("mobile", 15, "Not set up for phones (no viewport tag)",
+                            "Phones show a zoomed-out desktop page with tiny text.",
+                            'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to <head>.'))
+    if m.get("overflow"):
+        els = ", ".join(m.get("overflowEls") or [])
+        issues.append(Issue("mobile", 8, "Page is wider than a phone screen",
+                            f"On a 390 px phone the page is {m.get('scrollWidth')} px wide, so it scrolls sideways." + (f" Culprits: {els}." if els else ""),
+                            "Give wide elements max-width: 100% and check fixed widths in CSS."))
+    if (m.get("smallTextRatio") or 0) > 0.25 and (m.get("textSampled") or 0) >= 8:
+        issues.append(Issue("mobile", 4, "Text too small on phones",
+                            f"{int(m['smallTextRatio'] * 100)}% of text is under 12 px on a phone.",
+                            "Use at least 16 px for body text on mobile."))
+    if (m.get("tinyTapTargets") or 0) > 5:
+        issues.append(Issue("mobile", 3, f"{m['tinyTapTargets']} buttons/links too small to tap",
+                            "Tap targets under 24 px are easy to miss with a finger.",
+                            "Make buttons and links at least 44×44 px with spacing between them."))
+
+    # ---- Errors ----
+    status = data.get("status")
+    if status and status >= 400:
+        issues.append(Issue("errors", 20, f"Page returns HTTP {status}",
+                            f"The server answers with error {status} instead of the page.",
+                            "Fix the server or the URL; search engines drop pages that return errors."))
+    # "Failed to load resource" console lines duplicate the failed-files list below.
+    js = [
+        re.sub(r"data:[^\s'\"]{16,}", "data:…", e)
+        for e in (d.get("consoleErrors") or [])
+        if not e.startswith("Failed to load resource")
+    ]
+    if js:
+        issues.append(Issue("errors", min(8, 2 * len(js)), f"{len(js)} JavaScript error(s)",
+                            f"First error: “{js[0][:120]}”. Broken scripts can silently break forms, carts and menus.",
+                            "Open the browser console on the page and fix the listed errors."))
+    page_urls = {(data.get("finalUrl") or "").rstrip("/"), (data.get("url") or "").rstrip("/")}
+    # The page itself is reported through its HTTP status, not as a failed file.
+    failed = [f for f in (d.get("failedRequests") or []) if f.get("url", "").rstrip("/") not in page_urls]
+    if failed:
+        f0 = failed[0]
+        what = f"HTTP {f0['status']}" if f0.get("status") else f0.get("error", "failed")
+        issues.append(Issue("errors", min(8, 2 * len(failed)), f"{len(failed)} file(s) failed to load",
+                            f"For example {_short_url(f0['url'])} ({what}).",
+                            "Remove or fix references to missing images, scripts and fonts."))
+    broken = links.get("broken") or []
+    if broken:
+        b0 = broken[0]
+        what = f"HTTP {b0['status']}" if b0.get("status") else b0.get("error", "unreachable")
+        issues.append(Issue("errors", min(10, 3 * len(broken)), f"{len(broken)} broken link(s)",
+                            f"Out of {links.get('checked', 0)} links checked, {len(broken)} lead nowhere, e.g. {_short_url(b0['url'])} ({what}).",
+                            "Update or remove the dead links."))
+
+    # ---- Basics ----
+    if not seo.get("title"):
+        issues.append(Issue("basics", 4, "Missing page title", "The browser tab and Google show no title.",
+                            "Add a <title> with your business name and what you offer."))
+    if not seo.get("description"):
+        issues.append(Issue("basics", 3, "No meta description", "Google invents the snippet under your link.",
+                            'Add <meta name="description" content="…"> with 1–2 sentences about the page.'))
+    if not seo.get("h1Count"):
+        issues.append(Issue("basics", 2, "No main heading (H1)", "Search engines and screen readers can't tell what the page is about.",
+                            "Wrap the main headline in a single <h1>."))
+    if not seo.get("ogImage"):
+        issues.append(Issue("basics", 1, "No preview image for social shares",
+                            "Links shared in Telegram/WhatsApp/Facebook show no picture.",
+                            'Add <meta property="og:image" content="https://…/preview.jpg">.'))
+    if not seo.get("lang"):
+        issues.append(Issue("basics", 1, "Page language not set", "Translators and screen readers may guess wrong.",
+                            'Add lang="…" to the <html> tag.'))
+    if (seo.get("imagesNoAlt") or 0) > 3:
+        issues.append(Issue("basics", 1, f"{seo['imagesNoAlt']} images without alt text",
+                            "Search engines and blind visitors can't read these images.",
+                            "Add short alt descriptions to meaningful images."))
+
+    # ---- Security ----
+    if seo and not seo.get("https"):
+        issues.append(Issue("security", 8, "No HTTPS",
+                            "Browsers mark the site “Not secure”, which scares visitors away from forms and checkout.",
+                            "Turn on a free SSL certificate (Let's Encrypt or your host's panel) and redirect http→https."))
+
+    areas = {}
+    for area, top in AREA_MAX.items():
+        lost = sum(i.penalty for i in issues if i.area == area)
+        areas[area] = max(0, top - lost)
+    score = sum(areas.values())
+    issues.sort(key=lambda i: i.penalty, reverse=True)
+
+    vitals = {
+        "main_content_s": round(lcp / 1000, 1) if lcp else None,
+        "weight_mb": round(mb, 1),
+        "requests": d.get("requests") or 0,
+        "mobile_fits": not m.get("overflow") if m and not m.get("skipped") else None,
+        "js_errors": len(js),
+        "failed_files": len(failed),
+        "broken_links": len(broken),
+        "links_checked": links.get("checked") or 0,
+        "https": bool(seo.get("https")),
+    }
+    return {"score": score, "areas": areas, "issues": [asdict(i) for i in issues], "vitals": vitals}
+
+
+_CHALLENGE_TITLE = re.compile(
+    r"just a moment|attention required|checking your browser|access denied|ddos-guard|captcha|"
+    r"are you a robot|verify you are human|security check|почти готово|проверка браузера|доступ запрещ|"
+    r"подтвердите, что вы не робот",
+    re.IGNORECASE,
+)
+_CHALLENGE_STATUS = {401, 403, 429, 498, 503}
+
+
+def blocked_by_bot_protection(data: dict) -> bool:
+    """True when the site answered our browser with an anti-bot challenge instead of the page."""
+    seo = data.get("seo") or {}
+    title = seo.get("title") or ""
+    if _CHALLENGE_TITLE.search(title):
+        return True
+    status = data.get("status") or 0
+    return status in _CHALLENGE_STATUS and (seo.get("textLength") or 0) < 3000
+
+
+def unreachable_reason(data: dict) -> str:
+    err = (data.get("error") or "") + " " + ((data.get("desktop") or {}).get("navError") or "")
+    if "ERR_NAME_NOT_RESOLVED" in err:
+        return "dns"
+    if "ERR_CERT" in err or "SSL" in err:
+        return "ssl"
+    if "ERR_CONNECTION_REFUSED" in err or "ERR_CONNECTION_RESET" in err or "ERR_CONNECTION_CLOSED" in err:
+        return "refused"
+    if "Timeout" in err or "ERR_TIMED_OUT" in err:
+        return "timeout"
+    return "other"
+
+
+def band(score: int) -> tuple[str, str]:
+    if score >= 90:
+        return "🟢", "healthy"
+    if score >= 70:
+        return "🟡", "needs work"
+    if score >= 50:
+        return "🟠", "struggling"
+    return "🔴", "critical"
+
+
+def fallback_writeup(analysis: dict) -> dict:
+    issues = analysis["issues"]
+    _, word = band(analysis["score"])
+    if not issues:
+        verdict = "No serious problems found — fast, mobile-friendly and error-free."
+    else:
+        verdict = f"Verdict: {word}. The biggest problem: {issues[0]['title'][0].lower()}{issues[0]['title'][1:]}."
+    fixes = [{"title": i["title"], "why": i["detail"], "how": i["fix"]} for i in issues[:3]]
+    return {"verdict": verdict, "fixes": fixes, "visual": "", "model": "rules"}
+
+
+SYSTEM_PROMPT = """You are Site Doctor, a friendly website QA expert who explains problems to small business owners in plain words.
+You get REAL measurements of a website (taken in real Chrome) plus desktop and mobile screenshots.
+Return ONLY a JSON object:
+{"verdict": "<one plain sentence, max 25 words>",
+ "fixes": [{"title": "<max 8 words>", "why": "<max 22 words: the business impact>", "how": "<max 25 words: concrete action>"}],
+ "visual": "<max 25 words about what the screenshots show (layout/design/mobile problems), or empty string>"}
+Rules:
+- Exactly 3 fixes, most important first. Base them on the measured findings in their given order of importance.
+  You may replace the third fix with a problem that is clearly visible in the screenshots.
+- Never invent numbers. Only use numbers that appear in the measurements.
+- If there are fewer than 3 findings, add useful low-effort improvements that fit what you see.
+- Write in the language given in "reply_language". Keep technical terms simple."""
+
+
+def _compact_facts(data: dict, analysis: dict) -> dict:
+    d = data.get("desktop") or {}
+    return {
+        "site": data.get("finalUrl") or data.get("url"),
+        "score": analysis["score"],
+        "area_scores": analysis["areas"],
+        "vitals": analysis["vitals"],
+        "findings_by_importance": [
+            {"title": i["title"], "detail": i["detail"], "suggested_fix": i["fix"]} for i in analysis["issues"][:6]
+        ],
+        "page_title": (data.get("seo") or {}).get("title", ""),
+        "biggest_files": d.get("biggest") or [],
+    }
+
+
+# ---------------------------------------------------------------- model calls
+
+def candidate_models() -> list[str]:
+    """Configured model first, then fallbacks (free Gemini models are often busy: HTTP 503)."""
+    cfg = resolve_llm_config()
+    if not cfg["api_key"] or not cfg["model_id"]:
+        return []
+    models = [cfg["model_id"]]
+    if cfg["provider"] == "gemini":
+        raw = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite")
+        models += [m.strip() for m in raw.split(",") if m.strip()]
+    return list(dict.fromkeys(models))
+
+
+def _post_chat(body: dict, timeout: float) -> dict:
+    cfg = resolve_llm_config()
+    req = urllib.request.Request(
+        f"{cfg['base_url']}/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {cfg['api_key']}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=max(0.5, timeout)) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"LLM HTTP {exc.code}: {exc.read()[:160]!r}") from exc
+
+
+def hedged(call: Callable[[str, float], T], timeout: float, parallel: int = 2) -> T:
+    """Run ``call(model, seconds_left)`` on the first ``parallel`` models at once and return
+    the first success. A model that fails fast (busy/rate-limited) hands over to the next one."""
+    queue = candidate_models()
+    if not queue:
+        raise RuntimeError("no LLM configured")
+    deadline = time.monotonic() + timeout
+    pool = ThreadPoolExecutor(max_workers=len(queue), thread_name_prefix="llm")
+    pending: dict[Future, str] = {}
+    last_exc: Exception | None = None
+
+    def submit() -> None:
+        model = queue.pop(0)
+        pending[pool.submit(call, model, deadline - time.monotonic())] = model
+
+    try:
+        while queue and len(pending) < parallel:
+            submit()
+        while pending:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            done, _ = wait(pending, timeout=left, return_when=FIRST_COMPLETED)
+            for fut in done:
+                model = pending.pop(fut)
+                try:
+                    return fut.result()
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    LOGGER.info("Model %s failed: %s", model, str(exc)[:120])
+                    if queue and deadline - time.monotonic() > 1.0:
+                        submit()
+        raise last_exc or TimeoutError(f"no model answered within {timeout:.1f}s")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def llm_writeup(data: dict, analysis: dict, reply_language: str, timeout: float, model: str) -> dict:
+    """Ask one model for the friendly write-up. Raises on any failure."""
+    content: list[dict[str, Any]] = [{
+        "type": "text",
+        "text": json.dumps({"reply_language": reply_language, "measurements": _compact_facts(data, analysis)}, ensure_ascii=False),
+    }]
+    for kind in ("mobile", "desktop"):
+        b64 = data.get(f"{kind}Jpeg")
+        if b64:
+            content.append({"type": "text", "text": f"{kind} screenshot:"})
+            content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.3,
+        "max_tokens": 700,
+    }
+    started = time.perf_counter()
+    raw = _post_chat(body, timeout)
+    text = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    parsed = json.loads(text)
+    fixes = [f for f in (parsed.get("fixes") or []) if isinstance(f, dict) and f.get("title")][:3]
+    if not parsed.get("verdict") or not fixes:
+        raise RuntimeError("LLM returned an incomplete write-up")
+    return {
+        "verdict": str(parsed["verdict"]).strip(),
+        "fixes": [{k: str(f.get(k, "")).strip() for k in ("title", "why", "how")} for f in fixes],
+        "visual": str(parsed.get("visual") or "").strip(),
+        "model": model,
+        "llm_ms": int((time.perf_counter() - started) * 1000),
+    }
+
+
+def write_report(data: dict, analysis: dict, reply_language: str, timeout: float) -> dict:
+    if timeout >= 1.0:
+        try:
+            return hedged(
+                lambda model, left: llm_writeup(data, analysis, reply_language, left, model), timeout, parallel=3
+            )
+        except Exception as exc:  # noqa: BLE001 - any model failure falls back to rules
+            LOGGER.warning("LLM write-up failed, using rules: %s: %s", type(exc).__name__, str(exc)[:200])
+    return fallback_writeup(analysis)
+
+
+def llm_text(system: str, user_text: str, timeout: float, history: list[dict] | None = None) -> dict:
+    """Plain chat answer with the same model fallbacks. Raises if no model answers in time."""
+
+    def call(model: str, left: float) -> dict:
+        messages = [{"role": "system", "content": system}, *(history or []), {"role": "user", "content": user_text}]
+        raw = _post_chat({"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 900}, left)
+        text = (((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        if not text:
+            raise RuntimeError("empty answer")
+        return {"text": text, "model": model}
+
+    return hedged(call, timeout)
+

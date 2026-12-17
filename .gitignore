@@ -1,0 +1,9 @@
+﻿.env
+.venv/
+__pycache__/
+*.pyc
+vm/node_modules/
+shots/
+.luxor_state.json
+*.log
+.railway_state.json
