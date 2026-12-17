@@ -120,7 +120,7 @@ LABELS = {
 HELP = {
     "en": (
         "### 🩺 Site Doctor\n\n"
-        "Send me any website link — for example `shop.kz` or `https://yoursite.com`.\n\n"
+        "Send me any website link — for example `yourshop.com` or `https://yourcafe.co.uk`.\n\n"
         "In about 15 seconds I open it in Chrome (desktop + a phone-sized screen) and tell you whether visitors "
         "can **reach you or buy** (one-tap call or chat, an action button, prices) and what slows them down: "
         "**speed, mobile layout, JavaScript errors, broken links and basics** — "

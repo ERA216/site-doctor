@@ -1,0 +1,142 @@
+{
+ "url": "https://bluebottlecoffee.com",
+ "host": "bluebottlecoffee.com",
+ "language": "English",
+ "checked_at": "2026-12-17T17:12:50+00:00",
+ "status": "completed",
+ "final_url": "https://bluebottlecoffee.com/us/eng",
+ "http_status": 200,
+ "score": 60,
+ "band": "struggling",
+ "band_emoji": "🟠",
+ "areas": {
+  "customers": {
+   "score": 19,
+   "max": 25
+  },
+  "speed": {
+   "score": 13,
+   "max": 28
+  },
+  "mobile": {
+   "score": 17,
+   "max": 20
+  },
+  "errors": {
+   "score": 0,
+   "max": 15
+  },
+  "basics": {
+   "score": 6,
+   "max": 7
+  },
+  "security": {
+   "score": 5,
+   "max": 5
+  }
+ },
+ "vitals": {
+  "main_content_s": 0.5,
+  "main_content_phone_s": 2.9,
+  "main_content_kind": "lcp",
+  "weight_mb": 7.8,
+  "requests": 260,
+  "weight_complete": true,
+  "mobile_fits": true,
+  "js_errors": 13,
+  "failed_files": 11,
+  "broken_links": 0,
+  "links_checked": 30,
+  "https": true,
+  "customers": {
+   "call": false,
+   "chat": false,
+   "action_first_screen": true,
+   "prices": true
+  }
+ },
+ "verdict": "Your website is quite heavy and has technical errors that slow down the experience and potentially cost you sales.",
+ "fixes": [
+  {
+   "title": "Reduce page weight",
+   "why": "The 7.8 MB page size wastes mobile data and slows down loading, which can discourage potential customers from browsing your products.",
+   "how": "Compress images, use lazy-loading for off-screen content, and remove unused scripts to lighten the page."
+  },
+  {
+   "title": "Fix JavaScript errors",
+   "why": "With 13 active errors, your site's interactive features like menus or shopping carts may fail, directly losing you sales.",
+   "how": "Open your browser console to identify and resolve the specific script conflicts causing these failures."
+  },
+  {
+   "title": "Improve mobile loading speed",
+   "why": "The site takes about 2.9 s to load on a phone, which is slower than ideal and may cause visitors to leave.",
+   "how": "Resize main images to be under 200 KB and add `fetchpriority=\"high\"` to the primary hero image."
+  }
+ ],
+ "visual": "The layout is clean and professional, but the large hero image and cookie banner take up significant space on smaller screens.",
+ "issues": [
+  {
+   "area": "speed",
+   "penalty": 8,
+   "title": "Heavy page: 7.8 MB",
+   "detail": "Opening this page downloads 7.8 MB. On 4G that takes about 7 s to finish loading (the main content can show earlier) and it eats visitors' mobile data. Biggest: bluebottlecoffee.com/…/_app-f11365db39e… (1001 KB), bluebottlecoffee.com/…/Limited-Offering… (783 KB).",
+   "fix": "Compress images, lazy-load anything below the fold and drop unused scripts."
+  },
+  {
+   "area": "errors",
+   "penalty": 8,
+   "title": "13 JavaScript errors",
+   "detail": "First error: “Minified React error #418; visit https://reactjs.org/docs/error-decoder.html?invariant=418 for the full message or use t”. Broken scripts can silently break forms, carts and menus.",
+   "fix": "Open the browser console on the page and fix the listed errors."
+  },
+  {
+   "area": "errors",
+   "penalty": 8,
+   "title": "11 files failed to load",
+   "detail": "For example api.honeybadger.io/…/js (HTTP 429).",
+   "fix": "Remove or fix references to missing images, scripts and fonts."
+  },
+  {
+   "area": "customers",
+   "penalty": 6,
+   "title": "No one-tap call or chat",
+   "detail": "Phone visitors can only reach you through a form, email or another page; most will not bother.",
+   "fix": "Add a tap-to-call link (`<a href=\"tel:+1XXXXXXXXXX\">`) or a WhatsApp/Telegram button (`https://wa.me/1XXXXXXXXXX`)."
+  },
+  {
+   "area": "speed",
+   "penalty": 4,
+   "title": "Main content appears after ~2.9 s on a phone",
+   "detail": "From our data centre on a fast line it took 0.5 s (the main content appeared). A phone on 4G (9 Mbit/s, +100 ms per round trip) must also download 1698 KB from 2 servers first, so expect about 2.9 s, longer on older phones (good is under 2.5 s). The heaviest file is bluebottlecoffee.com/…/_app-f11365db39efb710.js (1001 KB).",
+   "fix": "Compress and resize the main image (WebP/AVIF, ≤200 KB) and add fetchpriority=\"high\" to it."
+  },
+  {
+   "area": "speed",
+   "penalty": 3,
+   "title": "260 network requests",
+   "detail": "Every request adds delay, especially on mobile networks.",
+   "fix": "Bundle scripts, remove unused trackers and plugins."
+  },
+  {
+   "area": "mobile",
+   "penalty": 3,
+   "title": "8 buttons/links too small to tap",
+   "detail": "Tap targets under 24 px are easy to miss with a finger.",
+   "fix": "Make buttons and links at least 44×44 px with spacing between them."
+  },
+  {
+   "area": "basics",
+   "penalty": 1,
+   "title": "No preview image for social shares",
+   "detail": "Links shared in Telegram/WhatsApp/Facebook show no picture.",
+   "fix": "Add `<meta property=\"og:image\" content=\"https://…/preview.jpg\">`."
+  }
+ ],
+ "shots": {
+  "desktop": "/sample/bluebottle-desktop.jpg",
+  "mobile": "/sample/bluebottle-mobile.jpg"
+ },
+ "engine": "local-chrome",
+ "model": "gemini-3.1-flash-lite",
+ "seconds": 8.4
+}

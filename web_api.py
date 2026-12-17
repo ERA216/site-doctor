@@ -2,13 +2,13 @@
 Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for judges.
 
     GET  /api/health                    -> {"ok": true, "browser": ..., "model": ...}
-    GET  /api/check?url=shop.kz&lang=ru[&prev=<id>] -> full report as JSON (with its id and page link;
+    GET  /api/check?url=yourshop.com&lang=en[&prev=<id>] -> full report as JSON (with its id and page link;
                                         compared with the previous report of the same site)
     POST /api/check  {"url": "...", "lang": "en|ru|kk", "prev": "<id>"}
     GET  /api/report/<id>               -> a saved report as JSON
     GET  /report/<id>                   -> the saved report as a page (to share and re-check)
     GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
-    GET  /sample/<name>.jpg|.json       the sample report (olx.kz) and its screenshots
+    GET  /sample/<name>.jpg|.json       the sample report (bluebottlecoffee.com) and its screenshots
     GET  /brand/<avatar|banner>.png     profile pictures (Agentverse)
     GET  /                              -> public page: sample report + "check a site", no sign-in
 
@@ -83,7 +83,7 @@ pre{background:#f4f6fa;padding:12px;border-radius:8px;overflow:auto;max-height:4
 <body><h1>🩺 Site Doctor API</h1>
 <p>Checks any public website in Chrome (desktop + a phone-sized screen): can visitors reach you or buy, and what slows them down. Returns a score with 3 concrete fixes.
 Chat with the agent in ASI:One, or try the API here.</p>
-<form id="f"><input id="u" placeholder="kaspi.kz" size="32" required> <button>Check</button></form>
+<form id="f"><input id="u" placeholder="yourshop.com" size="32" required> <button>Check</button></form>
 <p id="s"></p><pre id="o">GET /api/check?url=example.com&amp;lang=en</pre>
 <script>
 f.onsubmit=async e=>{e.preventDefault();s.textContent='Checking in Chrome… (~10 s)';o.textContent='';
@@ -157,7 +157,7 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
     """Run one website check for the API. Returns (http_status, json_body)."""
     url = extract_url(url_text or "")
     if not url:
-        return 400, {"status": "error", "error": "bad_url", "message": "Send a website address, e.g. shop.kz"}
+        return 400, {"status": "error", "error": "bad_url", "message": "Send a website address, e.g. yourshop.com"}
     language = LANGS.get((lang or "en").lower()[:2], "English")
     if not _slots.acquire(timeout=20):
         return 429, {"status": "error", "error": "busy", "message": "Too many checks right now, try again in a minute."}
