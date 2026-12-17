@@ -113,6 +113,8 @@ def send_variables(state: dict) -> None:
         "AGENT_NAME": ENV.get("AGENT_NAME") or "site-doctor",
         "PUBLIC_BASE_URL": f"https://{state['domain']}",
         "PORT": PORT,
+        # Logs only the HTTP status of each user-counter ping (no identifiers), so the counter can be checked.
+        "MS_TELEMETRY_DEBUG": ENV.get("MS_TELEMETRY_DEBUG") or "1",
     })
     gql("mutation($i: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $i) }",
         {"i": {"projectId": state["project_id"], "environmentId": state["environment_id"],
