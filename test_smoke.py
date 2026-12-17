@@ -378,6 +378,8 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertIn("no sign-up", page)
         self.assertIn("/sample/olx-report.json", page)
         self.assertIn("/api/check?url=", page)
+        # Real visitors are counted for Merry Shipmas (official snippet, a random id per browser).
+        self.assertRegex(page, r'<script src="https://app\.merryshipmas\.com/u\.js" data-project="[0-9a-f-]{36}" defer></script>\s*</body>')
         status, sample, _ = self.call("/sample/olx-report.json")
         self.assertEqual(status, 200)
         self.assertEqual(sample["status"], "completed")
