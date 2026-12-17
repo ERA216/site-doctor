@@ -124,6 +124,8 @@ const DESKTOP_EVAL = () => {
     dcl: Math.round(nav.domContentLoadedEventEnd || 0),
     load: Math.round(nav.loadEventEnd || 0),
     lcp: Math.round(window.__sd?.lcp || 0),
+    // First paint of any content; 0 = nothing drawn yet when we looked.
+    fcp: Math.round(performance.getEntriesByName("first-contentful-paint")[0]?.startTime || 0),
     lcpEl: window.__sd?.lcpEl || "",
     lcpUrl: (window.__sd?.lcpUrl || "").slice(0, 200),
     cls: Math.round((window.__sd?.cls || 0) * 1000) / 1000,
@@ -283,11 +285,26 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     // Exact bytes on the wire for every request, including cross-origin ones.
     const sizes = new Map();
     let bytes = 0, requests = 0;
+    // t0 = when the page request went out (CDP's clock, seconds): lets us tell which bytes
+    // arrived before the main content appeared, for the mobile-network estimate.
+    let t0 = 0;
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Network.enable");
+    // Chrome's own priority tells which files hold up the first screen: the page, CSS, blocking
+    // scripts, fonts and the visible main image are VeryHigh/High; async scripts and images
+    // below the fold are Medium/Low and do not delay what the visitor first sees.
+    const priority = new Map();
+    cdp.on("Network.requestWillBeSent", (e) => {
+      if (!t0 && e.type === "Document") t0 = e.timestamp;
+      priority.set(e.requestId, e.request?.initialPriority || "");
+    });
+    cdp.on("Network.resourceChangedPriority", (e) => priority.set(e.requestId, e.newPriority || ""));
     cdp.on("Network.responseReceived", (e) => {
       requests++;
-      sizes.set(e.requestId, { url: e.response.url, type: e.type, mime: e.response.mimeType, size: 0 });
+      // startMs: when the file began to arrive. A streamed page can finish after it is drawn,
+      // so "started before the main content" is what competed for the phone's bandwidth.
+      sizes.set(e.requestId, { id: e.requestId, url: e.response.url, type: e.type, mime: e.response.mimeType, size: 0,
+        startMs: t0 ? (e.timestamp - t0) * 1000 : 0 });
     });
     cdp.on("Network.loadingFinished", (e) => {
       bytes += e.encodedDataLength || 0;
@@ -323,12 +340,25 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     await page.waitForTimeout(200);
     const d = await page.evaluate(DESKTOP_EVAL);
     Object.assign(out.desktop, {
-      ttfb: d.ttfb, serverMs: d.serverMs, dcl: d.dcl, load: d.load, lcp: d.lcp, lcpEl: d.lcpEl, lcpUrl: d.lcpUrl, cls: d.cls,
+      ttfb: d.ttfb, serverMs: d.serverMs, dcl: d.dcl, load: d.load, lcp: d.lcp, fcp: d.fcp, lcpEl: d.lcpEl, lcpUrl: d.lcpUrl, cls: d.cls,
     });
     out.seo = d.seo;
     try { out.desktop.biz = await page.evaluate(BIZ_EVAL, 850); } catch (e) { out.desktop.bizError = short(e?.message?.split("\n")[0], 160); }
     out.desktop.bytes = bytes;
     out.desktop.requests = requests;
+    // What the browser had to download before the main content appeared, and from how many
+    // servers: a phone on mobile data pays for both (bandwidth and connection round trips).
+    const cutoff = (d.lcp || d.fcp || d.load || out.desktop.wallLoadMs || 0) + 50;
+    const lcpUrl = (d.lcpUrl || "").split("#")[0];
+    const blocking = (s) => s.type === "Document" || /^(VeryHigh|High)$/.test(priority.get(s.id) || "")
+      || (lcpUrl && s.url.split("#")[0] === lcpUrl);
+    const critical = [...sizes.values()].filter((s) => s.startMs > 0 && s.startMs <= cutoff && blocking(s));
+    // Everything that started before the main content, for comparison in the raw data.
+    out.desktop.startedBeforeBytes = [...sizes.values()].filter((s) => s.startMs > 0 && s.startMs <= cutoff)
+      .reduce((n, s) => n + s.size, 0);
+    out.desktop.criticalBytes = critical.reduce((n, s) => n + s.size, 0);
+    out.desktop.criticalRequests = critical.length;
+    out.desktop.criticalOrigins = new Set(critical.map((s) => { try { return new URL(s.url).origin; } catch { return ""; } })).size;
     out.desktop.biggest = [...sizes.values()].sort((a, b) => b.size - a.size).slice(0, 5)
       .map((s) => ({ url: short(s.url, 160), type: s.type, mime: s.mime, kb: Math.round(s.size / 1024) }));
     out.desktop.consoleErrors = consoleErrors;

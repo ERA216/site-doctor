@@ -80,6 +80,7 @@ LABELS = {
         "bands": {"healthy": "healthy", "needs work": "needs work", "struggling": "struggling", "critical": "critical"},
         "details_title": "All findings", "no_issues": "No problems found — nice work!",
         "fix_label": "Fix",
+        "phone_est": "on a 4G phone (estimate)", "dc": "measured from our data centre",
         "cust": "Customers", "call": "call", "chat": "chat", "action": "action button on 1st screen", "prices": "prices",
     },
     "ru": {
@@ -94,6 +95,7 @@ LABELS = {
         "bands": {"healthy": "всё хорошо", "needs work": "есть что улучшить", "struggling": "много проблем", "critical": "критично"},
         "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
         "fix_label": "Как исправить",
+        "phone_est": "на телефоне с 4G (оценка)", "dc": "замер из дата-центра",
         "cust": "Клиенты", "call": "звонок", "chat": "чат", "action": "кнопка действия на 1-м экране", "prices": "цены",
     },
 }
@@ -215,7 +217,13 @@ def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
         parts.append(f"🤝 {L['cust']}: {L['call']} {mark(c['call'])} · {L['chat']} {mark(c['chat'])} · "
                      f"{L['action']} {mark(c['action_first_screen'])} · {L['prices']} {mark(c['prices'])}")
     if v.get("main_content_s") is not None:
-        parts.append(f"⚡ {L['main']}: **{v['main_content_s']} s** · 📦 {L['weight']} {v['weight_mb']} MB, {v['requests']} {L['req']}")
+        # Measured and estimated numbers are labelled as such, never mixed up.
+        # A blank screen or a first paint only gives a lower bound: shown as "≥".
+        low = v.get("main_content_kind") in ("blank", "fcp")
+        dc = f"{'≥' if low else ''}{v['main_content_s']} s"
+        speed = (f"📱 **{'≥' if low else '~'}{v['main_content_phone_s']} s** {L['phone_est']} · 🖥 {dc} {L['dc']}"
+                 if v.get("main_content_phone_s") else f"**{dc}**")
+        parts.append(f"⚡ {L['main']}: {speed} · 📦 {L['weight']} {v['weight_mb']} MB, {v['requests']} {L['req']}")
     mobile = L["fits"] if v.get("mobile_fits") else L["overflow"] if v.get("mobile_fits") is False else "—"
     parts.append(f"📱 {L['mobile']}: {mobile} · 🐞 {L['js']}: {v['js_errors']} · ❌ {L['failed']}: {v['failed_files']}")
     if v.get("links_checked"):

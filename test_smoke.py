@@ -436,6 +436,50 @@ class UrlAndScoringTests(unittest.TestCase):
         fallback = report.fallback_writeup(bad)
         self.assertEqual(len(fallback["fixes"]), 3)
 
+    def test_phone_speed_estimate(self) -> None:
+        good = fake_probe("https://good.example.com", good=True)
+        self.assertIsNone(report.phone_estimate_ms(good))  # no byte data: judged on the measured time only
+
+        # Light page, one server: fast in the data centre and still fine on a phone.
+        good["desktop"].update(criticalBytes=150_000, criticalOrigins=1)
+        est = report.phone_estimate_ms(good)
+        self.assertEqual(est, 900 + int(150_000 * 8 / 9000) + 6 * 100)
+        self.assertLess(est, 2550)
+        a = report.analyze(good)
+        self.assertEqual(a["score"], 100)
+        self.assertEqual(a["vitals"]["main_content_phone_s"], round(est / 1000, 1))
+
+        # 1.2 s in the data centre, but 3 MB from 5 servers before the content shows: slow on a phone.
+        heavy = fake_probe("https://good.example.com", good=True)
+        heavy["desktop"].update(lcp=1200, criticalBytes=3_000_000, criticalOrigins=5)
+        issues = report.analyze(heavy)["issues"]
+        speed = [i for i in issues if i["area"] == "speed"]
+        self.assertEqual(len(speed), 1)
+        self.assertTrue(speed[0]["title"].startswith("Main content appears after ~"))
+        self.assertIn("on a phone", speed[0]["title"])
+        self.assertIn("1.2 s", speed[0]["detail"])  # the measured number is still shown, labelled
+        self.assertEqual(speed[0]["penalty"], 15)  # ~5.4 s falls in the 4-6 s band
+
+        # Nothing drawn when we stopped waiting: a lower bound, said as such, never "appeared after".
+        blank = fake_probe("https://good.example.com", good=True)
+        blank["desktop"].update(lcp=0, fcp=0, load=0, loadTimeout=True, wallLoadMs=3600,
+                                criticalBytes=100_000, criticalOrigins=1)
+        self.assertEqual(report.main_content(blank), (3600, "blank"))
+        b = report.analyze(blank)
+        speed = [i for i in b["issues"] if i["area"] == "speed"]
+        self.assertTrue(speed[0]["title"].startswith("Screen stays blank for over"))
+        self.assertIn("still blank", speed[0]["detail"])
+        self.assertEqual(b["vitals"]["main_content_kind"], "blank")
+        line = "\n".join(site_doctor._fmt_vitals(b, site_doctor.LABELS["ru"]))
+        self.assertIn("≥", line)
+        self.assertIn("(оценка)", line)
+
+        # Only the first paint seen: used as the time, labelled as first content.
+        first = fake_probe("https://good.example.com", good=True)
+        first["desktop"].update(lcp=0, fcp=2700)
+        self.assertEqual(report.main_content(first), (2700, "fcp"))
+        self.assertEqual([i["title"] for i in report.analyze(first)["issues"]], ["First content appears after 2.7 s"])
+
     def test_customer_checks(self) -> None:
         self.assertEqual(sum(report.AREA_MAX.values()), 100)
         bad = report.analyze(fake_probe("http://shop.example.com"))

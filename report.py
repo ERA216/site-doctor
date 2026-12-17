@@ -50,9 +50,48 @@ def _short_url(url: str, n: int = 60) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def main_content_ms(data: dict) -> int:
+def main_content(data: dict) -> tuple[int, str]:
+    """When the main content appeared, and how we know it:
+    "lcp" measured largest paint; "fcp" only the first paint was seen (a lower bound);
+    "blank" nothing was drawn by the time we stopped waiting (the time is a lower bound);
+    "load" no paint data at all, the load time stands in."""
     d = data.get("desktop") or {}
-    return int(d.get("lcp") or d.get("load") or d.get("wallLoadMs") or 0)
+    if d.get("lcp"):
+        return int(d["lcp"]), "lcp"
+    if d.get("fcp"):
+        return int(d["fcp"]), "fcp"
+    if "fcp" in d and d.get("loadTimeout") and d.get("wallLoadMs"):
+        return int(d["wallLoadMs"]), "blank"
+    return int(d.get("load") or d.get("wallLoadMs") or 0), "load"
+
+
+def main_content_ms(data: dict) -> int:
+    return main_content(data)[0]
+
+
+# The probe runs in a data centre on a fast line. Visitors are on phones. We estimate a phone
+# on ordinary 4G: 9 Mbit/s down, and the mobile network adds ~100 ms to every round trip (the
+# distance to the server is already in our measurement). This is our assumption, stated in the
+# report, and a lower bound: a phone's slower processor is not counted.
+PHONE_MBPS = 9
+MOBILE_EXTRA_RTT_MS = 100
+
+
+def phone_estimate_ms(data: dict) -> int | None:
+    """Estimated time to main content on a 4G phone, from what the data-centre run measured:
+    measured time + downloading, at 4G speed, the files that started arriving before the main
+    content + the mobile network's extra delay on each round trip (page: DNS, TCP, TLS,
+    request; ~2 waves of CSS/JS/image; ~3 per further server, capped as connections overlap).
+    None when the probe gave no byte data."""
+    d = data.get("desktop") or {}
+    lcp = main_content_ms(data)
+    critical = d.get("criticalBytes")
+    if not lcp or critical is None:
+        return None
+    origins = max(1, int(d.get("criticalOrigins") or 1))
+    download_ms = critical * 8 / (PHONE_MBPS * 1000)  # bits / (bits per ms)
+    round_trips = 4 + 2 + 3 * min(origins - 1, 3)
+    return int(lcp + download_ms + round_trips * MOBILE_EXTRA_RTT_MS)
 
 
 def business_signals(data: dict) -> tuple[dict, bool]:
@@ -111,21 +150,45 @@ def analyze(data: dict) -> dict:
                                 "Show a price or a starting price (“from 5 000 ₸”) for your main offers."))
 
     # ---- Speed ----
-    lcp = main_content_ms(data)
+    lcp, kind = main_content(data)
+    phone = phone_estimate_ms(data)
     biggest = [b for b in (d.get("biggest") or []) if b.get("kb", 0) >= 150]
     heavy_hint = ""
     if biggest:
         b = biggest[0]
         heavy_hint = f" The heaviest file is {_short_url(b['url'])} ({b['kb']} KB)."
-    if lcp >= 2550:  # shown rounded to 0.1 s, so 2.5 s never reads as "too slow"
-        penalty = 8 if lcp <= 4000 else 15 if lcp <= 6000 else 22
+    # Judge what visitors get: the 4G phone estimate when we have it, else the measured time.
+    judged = phone or lcp
+    if judged >= 2550:  # shown rounded to 0.1 s, so 2.5 s never reads as "too slow"
+        penalty = 8 if judged <= 4000 else 15 if judged <= 6000 else 22
         el = d.get("lcpEl") or ""
         if d.get("lcpUrl") or el.startswith("img"):
             fix = "Compress and resize the main image (WebP/AVIF, ≤200 KB) and add fetchpriority=\"high\" to it."
         else:
             fix = "Cut render-blocking scripts and styles above the fold; defer non-critical JavaScript."
-        issues.append(Issue("speed", penalty, f"Main content appears after {lcp / 1000:.1f} s",
-                            f"Visitors wait {lcp / 1000:.1f} s before they see the main content (good is under 2.5 s).{heavy_hint}", fix))
+        # Say exactly what we saw: the main content, only a first paint, or a still-blank screen.
+        what = {"lcp": "Main content appears", "fcp": "First content appears", "load": "Page finishes loading"}.get(kind)
+        seen = {"lcp": "the main content appeared", "fcp": "the first content appeared",
+                "load": "the page finished loading", "blank": "the screen was still blank"}[kind]
+        if kind == "blank":
+            fix = "Make the server send the page faster and cut render-blocking scripts and styles, so something shows within 2 s."
+        if phone:
+            kb = (d.get("criticalBytes") or 0) // 1024
+            title = (f"Screen stays blank for over {phone / 1000:.1f} s on a phone" if kind == "blank"
+                     else f"{what} after ~{phone / 1000:.1f} s on a phone")
+            when = "we stopped waiting after" if kind == "blank" else "it took"
+            issues.append(Issue("speed", penalty, title,
+                                f"From our data centre on a fast line {when} {lcp / 1000:.1f} s ({seen}). A phone on 4G "
+                                f"({PHONE_MBPS} Mbit/s, +{MOBILE_EXTRA_RTT_MS} ms per round trip) must also download {kb} KB "
+                                f"from {d.get('criticalOrigins') or 1} server(s) first, so expect about {phone / 1000:.1f} s"
+                                f"{' or more' if kind in ('blank', 'fcp') else ''}, longer on older phones (good is under 2.5 s)."
+                                f"{heavy_hint}", fix))
+        elif kind == "blank":
+            issues.append(Issue("speed", penalty, f"Screen stays blank for over {lcp / 1000:.1f} s",
+                                f"After {lcp / 1000:.1f} s the page had still not drawn anything (good is content within 2.5 s).{heavy_hint}", fix))
+        else:
+            issues.append(Issue("speed", penalty, f"{what} after {lcp / 1000:.1f} s",
+                                f"Visitors wait {lcp / 1000:.1f} s before {seen.removeprefix('the ')} (good is under 2.5 s).{heavy_hint}", fix))
     # Server think time (request sent -> first byte); falls back to full TTFB when unknown.
     server_ms = int(d.get("serverMs") or 0)
     ttfb = int(d.get("ttfb") or 0)
@@ -140,7 +203,8 @@ def analyze(data: dict) -> dict:
         penalty = 4 if mb <= 5 else 8
         names = ", ".join(f"{_short_url(b['url'], 40)} ({b['kb']} KB)" for b in biggest[:2])
         issues.append(Issue("speed", penalty, f"Heavy page: {mb:.1f} MB",
-                            f"Phones on mobile data download {mb:.1f} MB to open this page." + (f" Biggest: {names}." if names else ""),
+                            f"Phones on mobile data download {mb:.1f} MB to open this page "
+                            f"(about {mb * 8.39 / PHONE_MBPS:.0f} s on 4G, and it costs them data)." + (f" Biggest: {names}." if names else ""),
                             "Compress images, lazy-load anything below the fold and drop unused scripts."))
     if (d.get("requests") or 0) > 120:
         issues.append(Issue("speed", 3, f"{d['requests']} network requests",
@@ -241,6 +305,9 @@ def analyze(data: dict) -> dict:
 
     vitals = {
         "main_content_s": round(lcp / 1000, 1) if lcp else None,
+        "main_content_phone_s": round(phone / 1000, 1) if phone else None,
+        # "blank" and "fcp" times are lower bounds: the report shows them as "≥".
+        "main_content_kind": kind if lcp else None,
         "weight_mb": round(mb, 1),
         "requests": d.get("requests") or 0,
         "mobile_fits": not m.get("overflow") if m and not m.get("skipped") else None,
@@ -331,6 +398,8 @@ Rules:
 - Findings in the "customers" area (no way to contact, no one-tap call or chat, no action button, no prices) cost the
   owner sales directly: keep them among the fixes and say so plainly. For sites that clearly sell nothing
   (encyclopedias, docs, personal blogs) you may skip the price finding.
+- "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
+  line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
 - Never invent numbers. Only use numbers that appear in the measurements.
 - If there are fewer than 3 findings, add useful low-effort improvements that fit what you see.
 - Write in the language given in "reply_language". Keep technical terms simple."""
