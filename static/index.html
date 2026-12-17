@@ -147,6 +147,7 @@ const UI = {
 const LABELS = {
   en: {areas: {customers: "Customers", speed: "Speed", mobile: "Phone", errors: "Errors", basics: "Basics", security: "Security"},
        yours: "Your report", locale: "en-GB", fixes: "Top 3 fixes", see: "What visitors see", desktop: "Desktop", phone: "Phone", noPhone: "No phone screenshot: the site answered the phone too slowly.", measurements: "Measurements",
+       weights: list => `Areas weigh differently, together 100 points: ${list}. A low bar in a small area costs only a few points.`,
        all: n => `All ${n} findings`, meta: (when, s) => `checked ${when} in ${s} s`, browser: "Browser", writeup: "write-up",
        v: {phone: "main content on a 4G phone (estimate)", desktop: "main content, fast desktop connection",
            weight: "page weight", requests: "requests", fits: "Fits", wide: "Too wide", screen: "on a phone screen",
@@ -155,6 +156,7 @@ const LABELS = {
            none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)"}},
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
        yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
+       weights: list => `Разделы весят по-разному, вместе 100 баллов: ${list}. Низкая полоска в маленьком разделе стоит всего несколько баллов.`,
        all: n => `Все находки (${n})`, meta: (when, s) => `проверено ${when} за ${s} с`, browser: "Браузер", writeup: "текст",
        v: {phone: "основной контент на телефоне в 4G (оценка)", desktop: "основной контент, быстрый интернет на компьютере",
            weight: "вес страницы", requests: "запросов", fits: "Помещается", wide: "Шире экрана", screen: "на экране телефона",
@@ -163,6 +165,7 @@ const LABELS = {
            none: "Не найдено", yes: "Да", no: "Нет", https: "защищённое соединение (HTTPS)"}},
   kk: {areas: {customers: "Клиенттер", speed: "Жылдамдық", mobile: "Телефон", errors: "Қателер", basics: "Негіздер", security: "Қауіпсіздік"},
        yours: "Сіздің есебіңіз", locale: "ru-RU", dateStyle: "short", fixes: "Ең маңызды 3 түзету", see: "Келушілер не көреді", desktop: "Компьютер", phone: "Телефон", noPhone: "Телефон скриншоты жоқ: сайт телефонға тым баяу жауап берді.", measurements: "Өлшемдер",
+       weights: list => `Бөлімдердің салмағы әртүрлі, барлығы 100 балл: ${list}. Шағын бөлімдегі төмен жолақ бірнеше балл ғана тұрады.`,
        all: n => `Барлық табылғандар (${n})`, meta: (when, s) => `${when} тексерілді, ${s} с`, browser: "Браузер", writeup: "мәтін",
        v: {phone: "4G телефонда негізгі контент (бағалау)", desktop: "негізгі контент, компьютерде жылдам интернет",
            weight: "бет салмағы", requests: "сұраныс", fits: "Сыяды", wide: "Экраннан кең", screen: "телефон экранында",
@@ -298,6 +301,9 @@ function render(r, heading) {
         $("div", {class: "bar"}, (() => { const i = $("i"); i.style.width = pct + "%";
           i.style.background = `var(--${tone(pct)})`; return i; })()));
     })),
+    // "Basics 1/7" next to 91 overall looked wrong: say what each area is worth.
+    $("p", {class: "meta", style: "margin-top:8px"},
+      L.weights(Object.entries(r.areas || {}).map(([k, a]) => `${L.areas[k] || k} ${a.max}`).join(" · "))),
     actions(r));
   const fixes = $("section", {class: "card"}, $("h2", {}, L.fixes),
     ...(r.fixes || []).map((f, i) => $("div", {class: "fix"},
