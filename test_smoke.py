@@ -444,6 +444,14 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertEqual(site_doctor.protect_code("Add a `<title>` tag; wrap it in <h1>…</h1>."),
                          "Add a `<title>` tag; wrap it in `<h1>`…`</h1>`.")
         self.assertEqual(site_doctor.protect_code("Load under 2.5 s, score < 50 and 3 > 2."), "Load under 2.5 s, score < 50 and 3 > 2.")
+        # Seen in the real chat: one `<html>` (even in code) and the whole message lost its line
+        # breaks and tags. Document tags lose their brackets; ordinary tags are kept.
+        self.assertEqual(site_doctor.protect_code('Add `lang="ru"` to `<html lang="en">`, not <HTML>.\n\n`<h1>`'),
+                         'Add `lang="ru"` to `html lang="en"`, not HTML.\n\n`<h1>`')
+        self.assertEqual(site_doctor.protect_code("<!DOCTYPE html> <head></head> <body class=x>"),
+                         "!DOCTYPE html head/head body class=x")
+        for issue in report.analyze(fake_probe("http://shop.example.com"))["issues"]:
+            self.assertNotRegex(issue["fix"], r"(?i)<(/?(html|head|body)\b|!doctype)")
         # Rendered details never contain a bare tag, even from a fix written without backticks.
         bad = report.analyze(fake_probe("http://shop.example.com"))
         bad["issues"].append({"area": "basics", "penalty": 1, "title": "t", "detail": "d",

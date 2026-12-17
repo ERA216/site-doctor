@@ -229,7 +229,7 @@ def analyze(data: dict) -> dict:
     if not seo.get("viewport"):
         issues.append(Issue("mobile", 15, "Not set up for phones (no viewport tag)",
                             "Phones show a zoomed-out desktop page with tiny text.",
-                            'Add `<meta name="viewport" content="width=device-width, initial-scale=1">` to `<head>`.'))
+                            'Add `<meta name="viewport" content="width=device-width, initial-scale=1">` to the head section of the page.'))
     if m.get("overflow"):
         els = ", ".join(m.get("overflowEls") or [])
         issues.append(Issue("mobile", 8, "Page is wider than a phone screen",
@@ -293,7 +293,7 @@ def analyze(data: dict) -> dict:
                             'Add `<meta property="og:image" content="https://…/preview.jpg">`.'))
     if not seo.get("lang"):
         issues.append(Issue("basics", 1, "Page language not set", "Translators and screen readers may guess wrong.",
-                            'Add `lang="…"` to the `<html>` tag.'))
+                            'Add `lang="…"` (for example `lang="ru"`) to the html tag at the very top of the page.'))
     if (seo.get("imagesNoAlt") or 0) > 3:
         issues.append(Issue("basics", 1, f"{seo['imagesNoAlt']} images without alt text",
                             "Search engines and blind visitors can't read these images.",
@@ -413,7 +413,8 @@ Rules:
   Main content within 2.5 s is GOOD (Google's threshold): then never call the site or its loading slow or long.
   A heavy page is still worth fixing, but say it wastes visitors' mobile data and slows the full load.
 - Put every HTML tag, attribute, CSS rule or code snippet in backticks, e.g. `<meta name="description">`:
-  chat apps delete bare HTML tags, which would mangle the fix.
+  chat apps delete bare HTML tags, which would mangle the fix. Never write the html, head or body tags with angle
+  brackets (say "the html tag"): the chat then breaks the whole message.
 - Never invent numbers. Only use numbers that appear in the measurements.
 - If there are fewer than 3 findings, add useful low-effort improvements that fit what you see.
 - Write in the language given in "reply_language". Keep technical terms simple."""

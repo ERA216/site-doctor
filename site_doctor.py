@@ -221,11 +221,19 @@ _CODE_SPAN = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
 _HTML_TAG = re.compile(r"</?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>\n]{0,200})?/?>")
 
 
+_DOC_TAG = re.compile(r"<(/?(?:html|head|body)\b[^<>\n]*|!doctype[^<>\n]*)>", re.IGNORECASE)
+
+
 def protect_code(text: str) -> str:
-    """Wrap bare HTML tags in backticks. Chat apps (ASI:One) treat them as markup and delete
-    them, so "Add <meta name=...> with 1-2 sentences" reached users as "Addwith 1-2 sentences".
-    Text already inside backticks is left alone."""
-    parts = _CODE_SPAN.split(text or "")
+    """Make HTML in a reply survive the ASI:One chat.
+
+    1. Bare tags go into backticks: the chat treats them as markup and deletes them, so
+       "Add <meta name=...> with 1-2 sentences" reached users as "Addwith 1-2 sentences".
+    2. Document tags (html, head, body, doctype) lose their angle brackets, even in code:
+       one `<html>` anywhere and the chat renders the whole message as HTML: every line
+       break is gone (one giant heading) and tags are cut out even from code spans."""
+    text = _DOC_TAG.sub(lambda m: m.group(1), text or "")
+    parts = _CODE_SPAN.split(text)
     for i in range(0, len(parts), 2):  # even parts are outside code spans
         parts[i] = _HTML_TAG.sub(lambda m: f"`{m.group(0)}`", parts[i])
     return "".join(parts)
