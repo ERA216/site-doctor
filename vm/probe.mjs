@@ -183,6 +183,84 @@ const MOBILE_EVAL = () => {
   };
 };
 
+// Can a visitor become a customer from this page? One-tap call/chat, any contact path,
+// an action button on the first screen, visible prices. Runs on the phone page (and on
+// desktop as a fallback when the phone pass does not finish).
+const BIZ_EVAL = (screenH) => {
+  // The first screen is the real screen height: some pages stretch innerHeight to their full length.
+  const H = Math.min(window.innerHeight, screenH || window.innerHeight);
+  const firstScreen = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.top >= H) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none" && parseFloat(cs.opacity || "1") > 0.1;
+  };
+  const links = [...document.querySelectorAll("a[href]")];
+  const href = (a) => (a.getAttribute("href") || "").trim().toLowerCase();
+  const tel = links.filter((a) => href(a).startsWith("tel:"));
+  const CHAT = /(^|\/\/|\.)(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|t\.me|telegram\.me|m\.me)\/|^(whatsapp|tg|viber):/;
+  const chatLinks = links.filter((a) => CHAT.test(href(a)));
+  const WIDGET = /jivosite|jivo\.|tawk\.to|intercom|crisp\.chat|livechatinc|bitrix24|wazzup|tidio|zendesk|drift\.com|chatra|carrotquest|talk-me|replain|getbutton|whatshelp/;
+  const widget = [...document.querySelectorAll("script[src],iframe[src]")].some((s) => WIDGET.test((s.getAttribute("src") || "").toLowerCase()));
+  const mailto = links.filter((a) => href(a).startsWith("mailto:"));
+  const CONTACT = /contact|kontakt|контакт|связ|байланыс|support|поддержк|feedback/;
+  const contactLinks = links.filter((a) => CONTACT.test(href(a)) || CONTACT.test((a.textContent || "").toLowerCase()));
+  const leadForms = [...document.querySelectorAll("form")].filter((f) => {
+    if (f.getAttribute("role") === "search" || f.querySelector('input[type="search"]')) return false;
+    const fields = [...f.querySelectorAll('input[type="tel"],input[type="email"],input[type="text"],input:not([type]),textarea')]
+      .filter((i) => !/^(q|s|query|search)$/i.test(i.name || ""));
+    return fields.length > 0 && !!f.querySelector('button,input[type="submit"]');
+  });
+  // English words need \b ("try" must not match "country"); \b is ASCII-only, so Cyrillic stems go without it.
+  const ACTION = new RegExp("\\b(" + [
+    "buy", "order", "book", "shop", "add to (cart|bag|basket)", "get started", "start", "sign up", "join", "try",
+    "contact", "call", "get (a )?quote", "request", "subscribe", "download", "reserve", "apply", "donate", "enroll", "register", "hire", "sell", "post an ad", "checkout",
+  ].join("|") + ")\\b|" + [
+    "купить", "заказ", "оформ", "запис", "заброн", "связат", "позвон", "заявк", "получить", "начать",
+    "попробова", "подпис", "в корзин", "скача", "регистр", "консультац", "написать", "рассчитать", "подать", "разместить", "продать",
+    "сатып", "тапсырыс", "жазыл", "байланыс", "тіркел",
+  ].join("|"), "i");
+  const clickable = [...document.querySelectorAll('a[href],button,[role="button"],input[type="submit"]')];
+  const actionEls = clickable.filter((el) => {
+    const t = String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim();
+    return t.length > 1 && t.length < 40 && ACTION.test(t);
+  });
+  const actionFirst = actionEls.filter(firstScreen);
+  // For shops and marketplaces a visible search box is the next step too.
+  const searchFirst = [...document.querySelectorAll('input[type="search"],form[role="search"] input,input[name*="search" i],input[name="q"],input[placeholder*="search" i],input[placeholder*="поиск" i],input[placeholder*="найти" i],input[placeholder*="иска" i],input[aria-label*="search" i],input[aria-label*="поиск" i],input[placeholder*="іздеу" i]')]
+    .some(firstScreen);
+  const oneTapFirst = [...tel, ...chatLinks].some(firstScreen);
+  const text = (document.body ? document.body.innerText : "").slice(0, 30000);
+  // (?![a-zа-я]) instead of \b: JavaScript's \b does not see Cyrillic letters as word characters.
+  const PRICE = /(\d[\d\s.,]{0,9}\d|\d)\s?(₸|тг|тенге|руб|₽|\$|€|£|сом|сум|usd|eur|kzt|rub)(?![a-zа-яё])|(\$|€|£|₸|₽)\s?\d/i;
+  const pick = (els) => els.slice(0, 2).map((el) => String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 30));
+  // Anti-bot pages often answer HTTP 200 ("Forbidden … if you are not a bot"): flag them so the
+  // site is not scored on a page real visitors never see.
+  const BOT = /not a bot|are you a robot|verify you are human|checking your browser|access denied|^\s*forbidden|captcha|вы не робот|проверка браузера/i;
+  const botWall = text.trim().length < 1500 && BOT.test(text);
+  // A phone number written as plain text (not a tel: link) cannot be tapped on a phone.
+  const PHONE = /(\+7|\b8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}\b|\+\d{1,3}[\s(.-]*\d{2,4}[\s).-]*\d{3}[\s.-]*\d{2,4}(?:[\s.-]*\d{2,4})?\b/;
+  const phoneText = PHONE.test(text);
+  // Contacts usually live in the header/footer: only call a page "unreachable" once it has
+  // finished loading or its footer is already there.
+  // A real page footer: a footer-like block that reaches the end of the document (card or
+  // slider "footers" higher up do not count).
+  const docH = document.documentElement.scrollHeight;
+  const footer = [...document.querySelectorAll('footer,[role="contentinfo"],[class*="footer" i],[id*="footer" i]')].slice(0, 40).some((el) => {
+    const r = el.getBoundingClientRect();
+    // ...and is not a whole-page wrapper whose class merely mentions "footer".
+    return r.height >= 60 && r.height < docH * 0.6 && r.bottom + window.scrollY >= docH - 250;
+  });
+  // A short, fully loaded page has been seen whole even without a footer (example.com).
+  const complete = footer || (document.readyState === "complete" && document.documentElement.scrollHeight <= H * 1.5 && text.trim().length > 200);
+  return {
+    tel: tel.length, chat: chatLinks.length + (widget ? 1 : 0), chatWidget: widget, mailto: mailto.length,
+    contactLinks: contactLinks.length, leadForms: leadForms.length,
+    actions: actionEls.length, actionFirstScreen: actionFirst.length, actionSample: pick(actionFirst.length ? actionFirst : actionEls),
+    oneTapFirstScreen: oneTapFirst, price: PRICE.test(text), screenHeight: H, textLength: text.trim().length, links: links.length, botWall, phoneText, complete, footer, searchFirstScreen: searchFirst, scrollH: document.documentElement.scrollHeight,
+  };
+};
+
 // ---------- Desktop pass: speed, weight, errors, SEO, links ----------
 async function desktopPass(browser, ua, sharedCtx = null) {
   const ctx = sharedCtx || await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: ua, locale: "en-US" });
@@ -248,6 +326,7 @@ async function desktopPass(browser, ua, sharedCtx = null) {
       ttfb: d.ttfb, serverMs: d.serverMs, dcl: d.dcl, load: d.load, lcp: d.lcp, lcpEl: d.lcpEl, lcpUrl: d.lcpUrl, cls: d.cls,
     });
     out.seo = d.seo;
+    try { out.desktop.biz = await page.evaluate(BIZ_EVAL, 850); } catch (e) { out.desktop.bizError = short(e?.message?.split("\n")[0], 160); }
     out.desktop.bytes = bytes;
     out.desktop.requests = requests;
     out.desktop.biggest = [...sizes.values()].sort((a, b) => b.size - a.size).slice(0, 5)
@@ -289,6 +368,7 @@ async function mobilePassShared(ctx, ua) {
     }
     if (mp.url().startsWith("chrome-error://") || mp.url() === "about:blank") return;
     try { out.mobile = { ...out.mobile, ...(await mp.evaluate(MOBILE_EVAL)) }; } catch { /* page gone */ }
+    try { out.mobile.biz = await mp.evaluate(BIZ_EVAL, 844); } catch (e) { out.mobile.bizError = short(e?.message?.split("\n")[0], 160); }
     try {
       const shot = await Promise.race([
         cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 55 }),
@@ -296,11 +376,29 @@ async function mobilePassShared(ctx, ua) {
       ]);
       if (shot?.data) writeFileSync(`${dir}/mobile.jpg`, Buffer.from(shot.data, "base64"));
     } catch { /* no screenshot */ }
+    await contactsBelowFold(mp);
   } finally {
     await mp.close().catch(() => {});
   }
 }
 
+// Phone numbers and chat links usually sit in a footer that many shops render only once the
+// visitor scrolls. After the screenshot, scroll to the bottom (if time allows) and add what
+// appears there. First-screen fields keep their values from the top of the page.
+async function contactsBelowFold(mp) {
+  const top = out.mobile.biz;
+  if (!top || remaining() < 1400) return;
+  try {
+    await mp.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await mp.waitForTimeout(Math.min(700, remaining() - 1000));
+    await mp.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await mp.waitForTimeout(Math.max(0, Math.min(300, remaining() - 900)));
+    const low = await mp.evaluate(BIZ_EVAL, 844);
+    for (const k of ["tel", "chat", "mailto", "contactLinks", "leadForms", "actions", "textLength", "links"]) top[k] = Math.max(top[k] || 0, low[k] || 0);
+    for (const k of ["chatWidget", "price", "phoneText", "complete", "footer"]) top[k] = !!(top[k] || low[k]);
+    top.scrolled = true;
+  } catch { /* keep what the top of the page showed */ }
+}
 // ---------- Mobile pass: layout on a 390 px phone ----------
 async function mobilePass(browser, ua) {
   const mctx = await browser.newContext({
@@ -320,7 +418,9 @@ async function mobilePass(browser, ua) {
     }
     if (mp.url().startsWith("chrome-error://") || mp.url() === "about:blank") return;
     try { out.mobile = { ...out.mobile, ...(await mp.evaluate(MOBILE_EVAL)) }; } catch { /* page gone */ }
+    try { out.mobile.biz = await mp.evaluate(BIZ_EVAL, 844); } catch (e) { out.mobile.bizError = short(e?.message?.split("\n")[0], 160); }
     await mp.screenshot({ path: `${dir}/mobile.jpg`, type: "jpeg", quality: 55, timeout: 2500 }).catch(() => {});
+    await contactsBelowFold(mp);
   } finally {
     await mctx.close().catch(() => {});
   }

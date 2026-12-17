@@ -74,12 +74,13 @@ LABELS = {
         "fits": "fits the screen ✅", "overflow": "wider than the screen ❌", "mobile": "Mobile",
         "js": "JS errors", "failed": "failed files", "broken": "Broken links", "of": "of",
         "shots": "Screenshots", "m_shot": "📱 phone", "d_shot": "🖥 desktop",
-        "checked_luxor": "Checked live in real Chrome on a Luxor cloud VM · desktop + phone",
-        "checked_local": "Checked live in real Chrome · desktop + phone",
+        "checked_luxor": "Checked live in Chrome on a Luxor cloud VM · desktop + phone-sized screen (390 px)",
+        "checked_local": "Checked live in Chrome · desktop + phone-sized screen (390 px)",
         "footer": "Reply **details** for every finding, ask me anything about it, or send another link.",
         "bands": {"healthy": "healthy", "needs work": "needs work", "struggling": "struggling", "critical": "critical"},
         "details_title": "All findings", "no_issues": "No problems found — nice work!",
         "fix_label": "Fix",
+        "cust": "Customers", "call": "call", "chat": "chat", "action": "action button on 1st screen", "prices": "prices",
     },
     "ru": {
         "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "vitals": "Показатели",
@@ -87,12 +88,13 @@ LABELS = {
         "fits": "помещается в экран ✅", "overflow": "шире экрана ❌", "mobile": "Телефон",
         "js": "Ошибки JS", "failed": "не загрузились", "broken": "Битые ссылки", "of": "из",
         "shots": "Скриншоты", "m_shot": "📱 телефон", "d_shot": "🖥 компьютер",
-        "checked_luxor": "Проверено вживую в настоящем Chrome в облачной VM Luxor · компьютер + телефон",
-        "checked_local": "Проверено вживую в настоящем Chrome · компьютер + телефон",
+        "checked_luxor": "Проверено вживую в Chrome в облачной VM Luxor · компьютер + экран телефона (390 px)",
+        "checked_local": "Проверено вживую в Chrome · компьютер + экран телефона (390 px)",
         "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку.",
         "bands": {"healthy": "всё хорошо", "needs work": "есть что улучшить", "struggling": "много проблем", "critical": "критично"},
         "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
         "fix_label": "Как исправить",
+        "cust": "Клиенты", "call": "звонок", "chat": "чат", "action": "кнопка действия на 1-м экране", "prices": "цены",
     },
 }
 
@@ -100,15 +102,17 @@ HELP = {
     "en": (
         "### 🩺 Site Doctor\n\n"
         "Send me any website link — for example `shop.kz` or `https://yoursite.com`.\n\n"
-        "In about 15 seconds I open it in a **real Chrome browser** (desktop + phone) and tell you what is "
-        "hurting your visitors: **speed, mobile layout, JavaScript errors, broken links and basics** — "
+        "In about 15 seconds I open it in Chrome (desktop + a phone-sized screen) and tell you whether visitors "
+        "can **reach you or buy** (one-tap call or chat, an action button, prices) and what slows them down: "
+        "**speed, mobile layout, JavaScript errors, broken links and basics** — "
         "with a health score, screenshots and **3 concrete fixes**."
     ),
     "ru": (
         "### 🩺 Site Doctor\n\n"
         "Пришлите ссылку на любой сайт — например `shop.kz` или `https://вашсайт.kz`.\n\n"
-        "Примерно за 15 секунд я открою его в **настоящем Chrome** (компьютер + телефон) и расскажу, что мешает "
-        "вашим посетителям: **скорость, мобильная версия, ошибки JavaScript, битые ссылки и основы** — "
+        "Примерно за 15 секунд я открою его в Chrome (компьютер + экран телефона) и расскажу, могут ли посетители "
+        "**связаться с вами или купить** (звонок или чат в одно касание, кнопка действия, цены) и что им мешает: "
+        "**скорость, мобильная версия, ошибки JavaScript, битые ссылки и основы** — "
         "с оценкой, скриншотами и **3 конкретными исправлениями**."
     ),
 }
@@ -205,6 +209,11 @@ def resolves_to_public(host: str) -> bool:
 def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
     v = analysis["vitals"]
     parts = []
+    c = v.get("customers")
+    if c:
+        mark = lambda ok: "✅" if ok else ("❔" if ok is None else "❌")  # noqa: E731
+        parts.append(f"🤝 {L['cust']}: {L['call']} {mark(c['call'])} · {L['chat']} {mark(c['chat'])} · "
+                     f"{L['action']} {mark(c['action_first_screen'])} · {L['prices']} {mark(c['prices'])}")
     if v.get("main_content_s") is not None:
         parts.append(f"⚡ {L['main']}: **{v['main_content_s']} s** · 📦 {L['weight']} {v['weight_mb']} MB, {v['requests']} {L['req']}")
     mobile = L["fits"] if v.get("mobile_fits") else L["overflow"] if v.get("mobile_fits") is False else "—"

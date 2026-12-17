@@ -40,7 +40,9 @@ def fake_probe(url: str, *, good: bool = False) -> dict:
             "url": url, "finalUrl": url, "ok": True, "status": 200, "engine": "luxor-vm-chrome",
             "desktop": {"lcp": 900, "ttfb": 200, "serverMs": 120, "bytes": 600_000, "requests": 25, "cls": 0.0,
                         "consoleErrors": [], "failedRequests": [], "biggest": []},
-            "mobile": {"overflow": False, "scrollWidth": 390, "smallTextRatio": 0.0, "textSampled": 40, "tinyTapTargets": 0},
+            "mobile": {"overflow": False, "scrollWidth": 390, "smallTextRatio": 0.0, "textSampled": 40, "tinyTapTargets": 0,
+                       "biz": {"tel": 1, "chat": 1, "mailto": 0, "contactLinks": 1, "leadForms": 0, "actions": 3,
+                               "actionFirstScreen": 1, "actionSample": ["Order now"], "price": True}},
             "seo": {"title": "Cafe", "description": "Best coffee", "viewport": "width=device-width", "lang": "en",
                     "h1Count": 1, "ogImage": True, "imagesNoAlt": 0, "https": True, "textLength": 4000},
             "links": {"checked": 12, "broken": [], "total": 12},
@@ -55,7 +57,9 @@ def fake_probe(url: str, *, good: bool = False) -> dict:
                     "failedRequests": [{"url": "http://shop.example.com/logo.svg", "status": 404, "type": "image"}],
                     "biggest": [{"url": "http://shop.example.com/hero.png", "kb": 2400}]},
         "mobile": {"overflow": True, "scrollWidth": 980, "overflowEls": ["div.menu"], "smallTextRatio": 0.6,
-                   "textSampled": 30, "tinyTapTargets": 9},
+                   "textSampled": 30, "tinyTapTargets": 9,
+                   "biz": {"tel": 0, "chat": 0, "mailto": 0, "contactLinks": 0, "leadForms": 0, "actions": 1,
+                           "actionFirstScreen": 0, "actionSample": ["Buy"], "price": False}},
         "seo": {"title": "", "description": "", "viewport": "", "lang": "", "h1Count": 0, "ogImage": False,
                 "imagesNoAlt": 6, "https": False, "textLength": 5000},
         "links": {"checked": 10, "broken": [{"url": "http://shop.example.com/old-menu", "status": 404}], "total": 10},
@@ -329,7 +333,8 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertEqual(body["host"], "shop.example.com")
         self.assertEqual(body["language"], "Russian")
         self.assertIsInstance(body["score"], int)
-        self.assertEqual(body["areas"]["speed"]["max"], 35)
+        self.assertEqual(body["areas"]["speed"]["max"], 28)
+        self.assertEqual(sum(a["max"] for a in body["areas"].values()), 100)
         self.assertEqual(len(body["fixes"]), 3)
         self.assertGreater(len(body["issues"]), 3)
         self.assertTrue(body["shots"]["mobile"].startswith("https://"))
@@ -430,6 +435,58 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertIn("No HTTPS", titles)
         fallback = report.fallback_writeup(bad)
         self.assertEqual(len(fallback["fixes"]), 3)
+
+    def test_customer_checks(self) -> None:
+        self.assertEqual(sum(report.AREA_MAX.values()), 100)
+        bad = report.analyze(fake_probe("http://shop.example.com"))
+        titles = [i["title"] for i in bad["issues"]]
+        self.assertIn("No way to contact you from this page", titles)
+        self.assertIn("No action button on the first phone screen", titles)
+        self.assertIn("No prices shown", titles)
+        self.assertEqual(bad["areas"]["customers"], 0)
+        self.assertEqual(bad["vitals"]["customers"],
+                         {"call": False, "chat": False, "action_first_screen": False, "prices": False})
+
+        # A contact form but no phone link or chat: reachable, but not in one tap.
+        form_only = fake_probe("https://good.example.com", good=True)
+        form_only["mobile"]["biz"].update(tel=0, chat=0, leadForms=1)
+        titles = [i["title"] for i in report.analyze(form_only)["issues"]]
+        self.assertEqual(titles, ["No one-tap call or chat"])
+
+        # Phone pass missing: fall back to the desktop page, never penalise missing data.
+        desktop_only = fake_probe("https://good.example.com", good=True)
+        biz = desktop_only["mobile"].pop("biz")
+        desktop_only["desktop"]["biz"] = {**biz, "actionFirstScreen": 0}
+        titles = [i["title"] for i in report.analyze(desktop_only)["issues"]]
+        self.assertEqual(titles, ["No action button on the first screen"])
+        del desktop_only["desktop"]["biz"]
+        unknown = report.analyze(desktop_only)
+        self.assertEqual(unknown["score"], 100)
+        self.assertIsNone(unknown["vitals"]["customers"])
+
+        # Footer not seen yet (lazy-loaded shop): absence of contacts or prices is not claimed.
+        lazy = fake_probe("https://good.example.com", good=True)
+        lazy["mobile"]["biz"].update(tel=0, chat=0, contactLinks=0, price=False, complete=False, textLength=500)
+        lazy_a = report.analyze(lazy)
+        self.assertEqual(lazy_a["score"], 100)
+        self.assertEqual(lazy_a["vitals"]["customers"],
+                         {"call": None, "chat": None, "action_first_screen": True, "prices": None})
+
+        # A number written as plain text is found but cannot be tapped.
+        plain = fake_probe("https://good.example.com", good=True)
+        plain["mobile"]["biz"].update(tel=0, chat=0, contactLinks=0, phoneText=True, complete=True)
+        self.assertEqual([i["title"] for i in report.analyze(plain)["issues"]], ["Phone number can't be tapped"])
+
+        # A page that never rendered (an app still loading) is not judged.
+        empty = fake_probe("https://good.example.com", good=True)
+        empty["mobile"]["biz"].update(tel=0, chat=0, actionFirstScreen=0, price=False, textLength=0)
+        self.assertEqual(report.analyze(empty)["score"], 100)
+
+        # An anti-bot wall served with HTTP 200 counts as blocked, not as a bad site.
+        wall = fake_probe("https://good.example.com", good=True)
+        wall["mobile"]["biz"].update(botWall=True, textLength=180)
+        self.assertTrue(report.blocked_by_bot_protection(wall))
+        self.assertFalse(report.blocked_by_bot_protection(fake_probe("https://good.example.com", good=True)))
 
     def test_bot_protection_detection(self) -> None:
         blocked = {"status": 498, "seo": {"title": "", "textLength": 120}}

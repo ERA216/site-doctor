@@ -53,12 +53,12 @@ TESTER_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #c9cfdb}button{background:#1d6ef2;color:#fff;border:0;cursor:pointer}
 pre{background:#f4f6fa;padding:12px;border-radius:8px;overflow:auto;max-height:420px;font-size:13px}</style></head>
 <body><h1>🩺 Site Doctor API</h1>
-<p>Checks any public website in real Chrome (desktop + phone) and returns a health score with 3 concrete fixes.
+<p>Checks any public website in Chrome (desktop + a phone-sized screen): can visitors reach you or buy, and what slows them down. Returns a score with 3 concrete fixes.
 Chat with the agent in ASI:One, or try the API here.</p>
 <form id="f"><input id="u" placeholder="kaspi.kz" size="32" required> <button>Check</button></form>
 <p id="s"></p><pre id="o">GET /api/check?url=example.com&amp;lang=en</pre>
 <script>
-f.onsubmit=async e=>{e.preventDefault();s.textContent='Checking in real Chrome… (~10 s)';o.textContent='';
+f.onsubmit=async e=>{e.preventDefault();s.textContent='Checking in Chrome… (~10 s)';o.textContent='';
 const r=await fetch('/api/check?url='+encodeURIComponent(u.value));const j=await r.json();
 s.textContent=j.score!=null?('Score '+j.score+'/100 — '+j.verdict):(j.message||j.error||'');o.textContent=JSON.stringify(j,null,1)};
 </script></body></html>"""

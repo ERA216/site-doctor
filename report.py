@@ -1,4 +1,4 @@
-﻿"""
+"""
 Turns raw probe measurements into a health score, ranked findings and a short report.
 
 The score and findings are deterministic (rules over real measurements), so numbers
@@ -26,7 +26,8 @@ from llm_client import resolve_llm_config
 LOGGER = logging.getLogger("site_doctor.report")
 T = TypeVar("T")
 
-AREA_MAX = {"speed": 35, "mobile": 25, "errors": 20, "basics": 12, "security": 8}
+# "customers" asks the owner's real question: can a phone visitor reach you or buy right now?
+AREA_MAX = {"customers": 25, "speed": 28, "mobile": 20, "errors": 15, "basics": 7, "security": 5}
 
 
 @dataclass
@@ -54,6 +55,20 @@ def main_content_ms(data: dict) -> int:
     return int(d.get("lcp") or d.get("load") or d.get("wallLoadMs") or 0)
 
 
+def business_signals(data: dict) -> tuple[dict, bool]:
+    """Contact and call-to-action signals, preferring the phone page. Returns ({}, False) when
+    neither pass measured them, so missing data never costs points."""
+    # A page with (almost) no text has not rendered yet (an app still loading): judging it
+    # would accuse the owner of problems we simply did not see.
+    rendered = lambda b: (bool(b) and not b.get("botWall")  # noqa: E731
+                          and (b.get("textLength") is None or b["textLength"] >= 40))
+    m = (data.get("mobile") or {}).get("biz")
+    if rendered(m):
+        return m, True
+    d = (data.get("desktop") or {}).get("biz")
+    return (d, False) if rendered(d) else ({}, False)
+
+
 def analyze(data: dict) -> dict:
     """Score a successful probe result. Returns score, per-area scores, issues and vitals."""
     d = data.get("desktop") or {}
@@ -61,6 +76,39 @@ def analyze(data: dict) -> dict:
     seo = data.get("seo") or {}
     links = data.get("links") or {}
     issues: list[Issue] = []
+
+    # ---- Customers: can a phone visitor contact you or act right now? ----
+    biz, biz_on_phone = business_signals(data)
+    if biz:
+        one_tap = (biz.get("tel") or 0) + (biz.get("chat") or 0) > 0
+        any_contact = one_tap or any(biz.get(k) for k in ("mailto", "leadForms", "contactLinks", "phoneText"))
+        # Contacts sit in the header/footer: on a page that had not finished loading we may not have seen them.
+        sure = biz.get("complete", True)
+        screen = "first phone screen" if biz_on_phone else "first screen"
+        if not any_contact and sure:
+            issues.append(Issue("customers", 14, "No way to contact you from this page",
+                                "No phone link, chat, email, contact form or contact page link: a visitor who is ready to buy has nowhere to go.",
+                                'Add a tap-to-call link (<a href="tel:+<your number>">) and a WhatsApp or Telegram link (https://wa.me/<number>).'))
+        elif not one_tap and biz.get("phoneText") and sure:
+            issues.append(Issue("customers", 6, "Phone number can't be tapped",
+                                "Your number is written as plain text, so phone visitors have to copy it by hand; many won't.",
+                                'Wrap the number in a tap-to-call link: <a href="tel:+<your number>">…</a>, and add a WhatsApp link (https://wa.me/<number>).'))
+        elif not one_tap and any_contact and sure:
+            issues.append(Issue("customers", 6, "No one-tap call or chat",
+                                "Phone visitors can only reach you through a form, email or another page; most will not bother.",
+                                'Add a tap-to-call link (<a href="tel:+<your number>">) or a WhatsApp/Telegram button (https://wa.me/<number>).'))
+        # The first screen counts once it has drawn real content; a half-loaded app is not judged.
+        drawn = sure or (biz.get("textLength") or 0) >= 1000
+        if not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
+            seen = [s for s in (biz.get("actionSample") or []) if s]
+            where = f" (found lower down: “{seen[0]}”)" if seen and biz.get("actions") else ""
+            issues.append(Issue("customers", 7, f"No action button on the {screen}",
+                                f"Nothing like “Order”, “Book” or “Call” is visible without scrolling{where}, so visitors don't know what to do next.",
+                                "Put one clear button (Order / Book / Call us) in the top part of the page on phones."))
+        if not biz.get("price") and sure:
+            issues.append(Issue("customers", 4, "No prices shown",
+                                "If you sell something, visitors leave to compare prices elsewhere when they can't see yours.",
+                                "Show a price or a starting price (“from 5 000 ₸”) for your main offers."))
 
     # ---- Speed ----
     lcp = main_content_ms(data)
@@ -201,6 +249,14 @@ def analyze(data: dict) -> dict:
         "broken_links": len(broken),
         "links_checked": links.get("checked") or 0,
         "https": bool(seo.get("https")),
+        # True = found, False = checked and missing, None = not found but the page was not seen whole.
+        "customers": {
+            "call": bool(biz.get("tel")) or (None if not biz.get("complete", True) else False),
+            "chat": bool(biz.get("chat")) or (None if not biz.get("complete", True) else False),
+            "action_first_screen": bool(biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) or (
+                False if biz.get("complete", True) or (biz.get("textLength") or 0) >= 1000 else None),
+            "prices": bool(biz.get("price")) or (None if not biz.get("complete", True) else False),
+        } if biz else None,
     }
     return {"score": score, "areas": areas, "issues": [asdict(i) for i in issues], "vitals": vitals}
 
@@ -219,6 +275,11 @@ def blocked_by_bot_protection(data: dict) -> bool:
     seo = data.get("seo") or {}
     title = seo.get("title") or ""
     if _CHALLENGE_TITLE.search(title):
+        return True
+    # A wall that answers HTTP 200: the page text itself says "not a bot" / "forbidden".
+    walls = [(data.get(k) or {}).get("biz") or {} for k in ("desktop", "mobile")]
+    if any(w.get("botWall") for w in walls) and not any(
+            w.get("textLength", 0) >= 1500 and not w.get("botWall") for w in walls):
         return True
     status = data.get("status") or 0
     return status in _CHALLENGE_STATUS and (seo.get("textLength") or 0) < 3000
@@ -267,6 +328,9 @@ Return ONLY a JSON object:
 Rules:
 - Exactly 3 fixes, most important first. Base them on the measured findings in their given order of importance.
   You may replace the third fix with a problem that is clearly visible in the screenshots.
+- Findings in the "customers" area (no way to contact, no one-tap call or chat, no action button, no prices) cost the
+  owner sales directly: keep them among the fixes and say so plainly. For sites that clearly sell nothing
+  (encyclopedias, docs, personal blogs) you may skip the price finding.
 - Never invent numbers. Only use numbers that appear in the measurements.
 - If there are fewer than 3 findings, add useful low-effort improvements that fit what you see.
 - Write in the language given in "reply_language". Keep technical terms simple."""
