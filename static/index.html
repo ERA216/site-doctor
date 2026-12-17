@@ -98,7 +98,7 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
 <script>
 const LABELS = {
   en: {areas: {customers: "Customers", speed: "Speed", mobile: "Phone", errors: "Errors", basics: "Basics", security: "Security"},
-       yours: "Your report", locale: "en-GB", fixes: "Top 3 fixes", see: "What visitors see", desktop: "Desktop", phone: "Phone", measurements: "Measurements",
+       yours: "Your report", locale: "en-GB", fixes: "Top 3 fixes", see: "What visitors see", desktop: "Desktop", phone: "Phone", noPhone: "No phone screenshot: the site answered the phone too slowly.", measurements: "Measurements",
        all: n => `All ${n} findings`, checked: "checked", in: "in", browser: "Browser", writeup: "write-up",
        v: {phone: "main content on a 4G phone (estimate)", desktop: "main content, fast desktop connection",
            weight: "page weight", requests: "requests", fits: "Fits", wide: "Too wide", screen: "on a phone screen",
@@ -106,7 +106,7 @@ const LABELS = {
            call: "call", chat: "chat", unsure: "Not confirmed", unsureWhy: "call or chat buttons (page still loading)",
            none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)"}},
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
-       yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", measurements: "Измерения",
+       yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
        all: n => `Все находки (${n})`, checked: "проверено", in: "за", browser: "Браузер", writeup: "текст",
        v: {phone: "основной контент на телефоне в 4G (оценка)", desktop: "основной контент, быстрый интернет на компьютере",
            weight: "вес страницы", requests: "запросов", fits: "Помещается", wide: "Шире экрана", screen: "на экране телефона",
@@ -183,7 +183,8 @@ function render(r, heading) {
     r.visual ? $("p", {}, rich(r.visual)) : "",
     $("div", {class: "shots"},
       shots.desktop ? $("figure", {}, $("img", {src: shots.desktop, alt: `Desktop screenshot of ${r.host}`, loading: "lazy"}), $("figcaption", {}, L.desktop)) : "",
-      shots.mobile ? $("figure", {}, $("img", {src: shots.mobile, alt: `Phone screenshot of ${r.host}`, loading: "lazy"}), $("figcaption", {}, L.phone)) : ""));
+      shots.mobile ? $("figure", {}, $("img", {src: shots.mobile, alt: `Phone screenshot of ${r.host}`, loading: "lazy"}), $("figcaption", {}, L.phone))
+        : shots.desktop ? $("figure", {}, $("figcaption", {}, L.noPhone)) : ""));
   const issues = r.issues || [];
   const all = $("section", {class: "card"}, $("h2", {}, L.measurements), vitals(r.vitals || {}),
     $("details", {}, $("summary", {}, L.all(issues.length)),

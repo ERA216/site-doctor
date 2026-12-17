@@ -498,6 +498,11 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertTrue(all(line.startswith("- ") for line in vitals))
         details = site_doctor.render_details({"url": "http://shop.example.com", "analysis": a})
         self.assertNotRegex(details, r"\n {3}\S[^\n]*\n {3}↳")  # detail and fix are separate paragraphs
+        self.assertNotIn(site_doctor.LABELS["ru"]["m_shot_none"], text)
+        # No phone screenshot: the reply says why instead of leaving it out silently.
+        data["shots"] = {"desktop": data["shots"]["desktop"]}
+        text = site_doctor.render_report(data, a, writeup, "Russian", 9.0)
+        self.assertIn(f"_{site_doctor.LABELS['ru']['m_shot_none']}_", text.split("\n\n"))
 
     def test_phone_speed_estimate(self) -> None:
         good = fake_probe("https://good.example.com", good=True)

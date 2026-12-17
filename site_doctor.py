@@ -76,6 +76,7 @@ LABELS = {
         "fits": "fits the screen ✅", "overflow": "wider than the screen ❌", "mobile": "Mobile",
         "js": "JS errors", "failed": "failed files", "broken": "Broken links", "of": "of",
         "shots": "Screenshots", "m_shot": "📱 phone", "d_shot": "🖥 desktop",
+        "m_shot_none": "📱 no phone screenshot: the site answered the phone too slowly",
         "checked_luxor": "Checked live in Chrome on a Luxor cloud VM · desktop + phone-sized screen (390 px)",
         "checked_local": "Checked live in Chrome · desktop + phone-sized screen (390 px)",
         "footer": "Reply **details** for every finding, ask me anything about it, or send another link.",
@@ -95,6 +96,7 @@ LABELS = {
         "fits": "помещается в экран ✅", "overflow": "шире экрана ❌", "mobile": "Телефон",
         "js": "Ошибки JS", "failed": "не загрузились", "broken": "Битые ссылки", "of": "из",
         "shots": "Скриншоты", "m_shot": "📱 телефон", "d_shot": "🖥 компьютер",
+        "m_shot_none": "📱 снимка телефона нет: сайт слишком долго отвечал телефону",
         "checked_luxor": "Проверено вживую в Chrome в облачной VM Luxor · компьютер + экран телефона (390 px)",
         "checked_local": "Проверено вживую в Chrome · компьютер + экран телефона (390 px)",
         "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку.",
@@ -301,6 +303,8 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         if shots.get("desktop"):
             links.append(f"[{L['d_shot']}]({shots['desktop']})")
         lines += ["", f"📸 {L['shots']}: " + " · ".join(links)]
+        if not shots.get("mobile"):
+            lines += ["", f"_{L['m_shot_none']}_"]
     lines += ["", f"_{L['footer']}_"]
     return protect_code("\n".join(lines))
 
@@ -469,11 +473,12 @@ class SiteDoctor:
         llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
         writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
         seconds = time.perf_counter() - started
-        LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s, phone shot %s %s %s",
+        LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s, phone shot %s %s %s cpus=%s links=%s",
                     host, analysis["score"], data.get("elapsedMs"),
                     writeup.get("model"), writeup.get("llm_ms", "-"), seconds,
                     "yes" if data.get("mobileJpeg") or (data.get("shots") or {}).get("mobile") else "no",
-                    data.get("timing") or "", (data.get("mobile") or {}).get("hops") or "")
+                    data.get("timing") or "", (data.get("mobile") or {}).get("hops") or "",
+                    data.get("cpus") or "", (data.get("links") or {}).get("checked"))
         text = render_report(data, analysis, writeup, language, seconds)
 
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}

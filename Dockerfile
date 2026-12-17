@@ -28,7 +28,7 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     BROWSER_BACKEND=local \
     CHROME_PATH=bundled \
     SD_SEQUENTIAL=1 \
-    PROBE_BUDGET_MS=8000 \
+    PROBE_BUDGET_MS=8500 \
     AGENT_MAILBOX=true
 
 CMD ["python", "-u", "agent.py"]

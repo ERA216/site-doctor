@@ -12,6 +12,7 @@
 //              "bundled" launches Playwright's own Chromium (Docker image)
 //   SD_SEQUENTIAL=1  run the desktop and phone passes one after another
 //              (lower peak memory on small hosts)
+import os from "os";
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 
@@ -273,7 +274,7 @@ const BIZ_EVAL = (screenH) => {
 };
 
 // ---------- Desktop pass: speed, weight, errors, SEO, links ----------
-async function desktopPass(browser, ua, sharedCtx = null, onLoaded = null) {
+async function desktopPass(browser, ua, sharedCtx = null) {
   const ctx = sharedCtx || await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: ua, locale: "en-US" });
   let page;
   try {
@@ -347,7 +348,6 @@ async function desktopPass(browser, ua, sharedCtx = null, onLoaded = null) {
       out.error = out.desktop.navError || "page did not load";
       return null;
     }
-    onLoaded?.();
     await page.waitForTimeout(200);
     const d = await page.evaluate(DESKTOP_EVAL);
     Object.assign(out.desktop, {
@@ -400,8 +400,8 @@ async function desktopPass(browser, ua, sharedCtx = null, onLoaded = null) {
     const linkPromise = Promise.all(toCheck.map((u) => checkLink(u, ua)));
     await page.screenshot({ path: `${dir}/desktop.jpg`, type: "jpeg", quality: 60, timeout: 2500 }).catch(() => {});
     mark("desktopShot");
-    // Wrapped on purpose: an async function that returns a promise waits for it, and then the
-    // phone pass sat idle until all link checks were done (1-2.5 s), often too late for its screenshot.
+    // Wrapped: an async function that returns a promise waits for it. The caller decides how
+    // long to wait for the link checks.
     return { links: linkPromise };
   } finally {
     if (sharedCtx) { if (!finishDesktop) await page?.close().catch(() => {}); }  // else closed by finishDesktop()
@@ -415,8 +415,8 @@ async function desktopPass(browser, ua, sharedCtx = null, onLoaded = null) {
 // connections; the HTTP cache is switched off so the phone still gets the phone version.
 // Opens the phone page and starts loading it. Big sites (kaspi.kz: 3 redirects, then 1.5-2.5 s
 // until the page arrives) are slow to answer, so the navigation may wait almost to the end of
-// the budget. With a gate, only the page itself loads until the gate opens.
-async function startPhone(ctx, ua, gate = null) {
+// the budget.
+async function startPhone(ctx, ua) {
   mark("mobileStart");
   const mp = await ctx.newPage();
   const cdp = await ctx.newCDPSession(mp);
@@ -429,34 +429,28 @@ async function startPhone(ctx, ua, gate = null) {
   out.mobile.hops = [];
   mp.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === mp.mainFrame() && out.mobile.hops.length < 8) out.mobile.hops.push(`${elapsed()} ${short(r.url(), 60)}`); });
   mp.on("response", (r) => { if (r.request().isNavigationRequest() && r.frame() === mp.mainFrame() && out.mobile.hops.length < 8) out.mobile.hops.push(`${elapsed()} ${r.status()}`); });
-  let hold = null;
-  if (gate) {
-    hold = (route) => (route.request().isNavigationRequest()
-      ? route.continue()
-      : gate.then(() => route.continue())).catch(() => {});
-    await mp.route("**/*", hold);
-  }
   // Wait for the answer almost to the end of the budget: a partly drawn phone screen beats none.
   const nav = mp.goto(target, { waitUntil: "commit", timeout: Math.max(1500, remaining() - 700) })
     .then(() => { mark("mobileCommitted"); }, (e) => { out.mobile.navError = short(e?.message?.split("\n")[0], 200); });
-  return { mp, cdp, nav, hold };
+  return { mp, cdp, nav };
 }
 
-async function mobilePassShared(ctx, ua, started = null) {
+async function mobilePassShared(ctx, ua) {
   let mp;
   try {
-    const s = started ? await started : await startPhone(ctx, ua);
+    const s = await startPhone(ctx, ua);
     mp = s.mp;
-    if (s.hold) mp.unroute("**/*", s.hold).catch(() => {});  // the rest loads without the detour
     const cdp = s.cdp;
     await s.nav;
     if (!out.mobile.navError) {
       await mp.waitForLoadState("domcontentloaded", { timeout: Math.max(300, remaining() - 1900) }).catch(() => {});
+      mark("mobileDcl");
       await mp.waitForTimeout(Math.max(0, Math.min(600, remaining() - 1300)));
     }
     if (mp.url().startsWith("chrome-error://") || mp.url() === "about:blank") return;
     try { out.mobile = { ...out.mobile, ...(await mp.evaluate(MOBILE_EVAL)) }; } catch { /* page gone */ }
     try { out.mobile.biz = await mp.evaluate(BIZ_EVAL, 844); } catch (e) { out.mobile.bizError = short(e?.message?.split("\n")[0], 160); }
+    mark("mobileEval");
     try {
       const shot = await Promise.race([
         cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 55 }),
@@ -533,24 +527,16 @@ try {
   const desktopUA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${ver} Safari/537.36`;
   const mobileUA = `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${ver} Mobile Safari/537.36`;
   out.chrome = ver;
+  out.cpus = os.cpus().length;
 
   let linkPromise;
   if (SEQUENTIAL) {
     const shared = await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: desktopUA, locale: "en-US" });
-    // The phone page is requested as soon as the desktop page has loaded, so waiting for a slow
-    // server overlaps the desktop measurements. Its scripts, styles and images wait for the
-    // desktop screenshot: on a small server (Railway, shared CPU) loading both pages at once
-    // slowed the desktop measurements down by seconds.
-    let openGate;
-    const gate = new Promise((resolve) => { openGate = resolve; });
-    let phone = null;
-    const startEarly = () => { phone = startPhone(shared, mobileUA, gate); phone.catch(() => {}); };
-    try {
-      linkPromise = (await desktopPass(browser, desktopUA, shared, startEarly))?.links;
-    } finally {
-      openGate();
-    }
-    if (!out.unreachable) await mobilePassShared(shared, mobileUA, phone);
+    linkPromise = (await desktopPass(browser, desktopUA, shared))?.links;
+    // Link checks first, then the phone pass: on a small server (Railway, shared CPU) running
+    // them side by side slowed the phone page down so much that its screenshot was lost.
+    if (linkPromise) await Promise.race([linkPromise, sleep(Math.max(0, remaining() - 2800))]);
+    if (!out.unreachable) await mobilePassShared(shared, mobileUA);
     if (finishDesktop) await finishDesktop();
     shared.close().catch(() => {});
   } else {
