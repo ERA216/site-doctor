@@ -81,6 +81,8 @@ LABELS = {
         "details_title": "All findings", "no_issues": "No problems found — nice work!",
         "fix_label": "Fix",
         "phone_est": "on a 4G phone (estimate)", "dc": "measured from our data centre",
+        "score_note": "100 = nothing wrong found. Each problem takes points off, more for what costs you visitors "
+                      "or customers. 90+ healthy · 70–89 needs work · 50–69 struggling · below 50 critical.",
         "cust": "Customers", "call": "call", "chat": "chat", "action": "action button on 1st screen", "prices": "prices",
     },
     "ru": {
@@ -96,6 +98,8 @@ LABELS = {
         "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
         "fix_label": "Как исправить",
         "phone_est": "на телефоне с 4G (оценка)", "dc": "замер из дата-центра",
+        "score_note": "100 — проблем не нашли. За каждую проблему снимаем баллы, больше — за то, из-за чего вы теряете "
+                      "посетителей и клиентов. 90+ всё хорошо · 70–89 есть что улучшить · 50–69 много проблем · ниже 50 критично.",
         "cust": "Клиенты", "call": "звонок", "chat": "чат", "action": "кнопка действия на 1-м экране", "prices": "цены",
     },
 }
@@ -207,6 +211,18 @@ def resolves_to_public(host: str) -> bool:
 
 
 # ---------------------------------------------------------------- rendering
+_CODE_SPAN = re.compile(r"(```.*?```|`[^`\n]*`)", re.S)
+_HTML_TAG = re.compile(r"</?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>\n]{0,200})?/?>")
+
+
+def protect_code(text: str) -> str:
+    """Wrap bare HTML tags in backticks. Chat apps (ASI:One) treat them as markup and delete
+    them, so "Add <meta name=...> with 1-2 sentences" reached users as "Addwith 1-2 sentences".
+    Text already inside backticks is left alone."""
+    parts = _CODE_SPAN.split(text or "")
+    for i in range(0, len(parts), 2):  # even parts are outside code spans
+        parts[i] = _HTML_TAG.sub(lambda m: f"`{m.group(0)}`", parts[i])
+    return "".join(parts)
 
 def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
     v = analysis["vitals"]
@@ -240,6 +256,7 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
     lines = [
         f"### 🩺 Site Doctor: {host}",
         f"**{L['score']}: {analysis['score']}/100** {emoji} {L['bands'][word]}",
+        f"_{L['score_note']}_",
         f"_{checked} · {seconds:.1f} s_",
         "",
         writeup["verdict"],
@@ -263,7 +280,7 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
             links.append(f"[{L['d_shot']}]({shots['desktop']})")
         lines += ["", f"📸 {L['shots']}: " + " · ".join(links)]
     lines += ["", f"_{L['footer']}_"]
-    return "\n".join(lines)
+    return protect_code("\n".join(lines))
 
 
 def render_details(last: dict) -> str:
@@ -277,9 +294,10 @@ def render_details(last: dict) -> str:
         lines.append(f"{idx}. **{issue['title']}** _({issue['area']}, −{issue['penalty']})_")
         lines.append(f"   {issue['detail']}")
         lines.append(f"   ↳ {L['fix_label']}: {issue['fix']}")
-    areas = " · ".join(f"{k} {v}" for k, v in last["analysis"]["areas"].items())
+    # Points per area out of its maximum, so the total score adds up for the reader.
+    areas = " · ".join(f"{k} {v}/{AREA_MAX.get(k, '?')}" for k, v in last["analysis"]["areas"].items())
     lines += ["", f"`{areas}`"]
-    return "\n".join(lines)
+    return protect_code("\n".join(lines))
 
 
 BLOCKED = {
@@ -447,7 +465,7 @@ class SiteDoctor:
                         "file names, URLs and HTML/code snippets exactly as they are. Output only the translation.",
                         details, 7.0,
                     )
-                    return {"text": translated["text"], "model": translated["model"], "status": "completed"}
+                    return {"text": protect_code(translated["text"]), "model": translated["model"], "status": "completed"}
                 except Exception as exc:  # noqa: BLE001 - English details are fine as a fallback
                     LOGGER.warning("Details translation failed: %s", str(exc)[:160])
             return {"text": details, "model": "rules", "status": "completed"}
@@ -462,11 +480,11 @@ class SiteDoctor:
                 "You are Site Doctor, a friendly website QA expert for small business owners. "
                 "Answer the user's question about the website check below in at most 120 words, "
                 f"in {language}. Use only these real measurements; never invent numbers. "
-                "If they ask how to fix something, give concrete steps.\n\nCHECK RESULT:\n"
-                + json.dumps(context, ensure_ascii=False)
+                "If they ask how to fix something, give concrete steps. Put any HTML or code in backticks.\n\n"
+                "CHECK RESULT:\n" + json.dumps(context, ensure_ascii=False)
             )
             result = await asyncio.to_thread(llm_text, system, user_text, 9.0, history)
-            return {"text": result["text"], "model": result["model"], "status": "completed"}
+            return {"text": protect_code(result["text"]), "model": result["model"], "status": "completed"}
         return {"text": HELP[_labels_key(language)], "model": "rules", "status": "help"}
 
     async def handle(self, user_text: str, *, sender: str, history: list[dict] | None = None,

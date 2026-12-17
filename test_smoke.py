@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import threading
 import time
 import unittest
@@ -435,6 +436,22 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertIn("No HTTPS", titles)
         fallback = report.fallback_writeup(bad)
         self.assertEqual(len(fallback["fixes"]), 3)
+
+    def test_code_snippets_survive_chat_markdown(self) -> None:
+        # Reported by @hazelchan: chat apps drop bare HTML tags, so fixes read "Addwith 1-2 sentences".
+        self.assertEqual(site_doctor.protect_code('Add <meta name="description" content="…"> with 1–2 sentences.'),
+                         'Add `<meta name="description" content="…">` with 1–2 sentences.')
+        self.assertEqual(site_doctor.protect_code("Add a `<title>` tag; wrap it in <h1>…</h1>."),
+                         "Add a `<title>` tag; wrap it in `<h1>`…`</h1>`.")
+        self.assertEqual(site_doctor.protect_code("Load under 2.5 s, score < 50 and 3 > 2."), "Load under 2.5 s, score < 50 and 3 > 2.")
+        # Rendered details never contain a bare tag, even from a fix written without backticks.
+        bad = report.analyze(fake_probe("http://shop.example.com"))
+        bad["issues"].append({"area": "basics", "penalty": 1, "title": "t", "detail": "d",
+                              "fix": 'Add <meta name="viewport" content="width=device-width">.'})
+        text = site_doctor.render_details({"url": "http://shop.example.com", "analysis": bad})
+        outside_code = re.sub(r"`[^`\n]*`", "", text)
+        self.assertNotRegex(outside_code, r"<[a-zA-Z/][^>]*>")
+        self.assertIn("customers 0/25", text)  # area points shown out of their maximum
 
     def test_phone_speed_estimate(self) -> None:
         good = fake_probe("https://good.example.com", good=True)

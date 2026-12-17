@@ -127,15 +127,15 @@ def analyze(data: dict) -> dict:
         if not any_contact and sure:
             issues.append(Issue("customers", 14, "No way to contact you from this page",
                                 "No phone link, chat, email, contact form or contact page link: a visitor who is ready to buy has nowhere to go.",
-                                'Add a tap-to-call link (<a href="tel:+<your number>">) and a WhatsApp or Telegram link (https://wa.me/<number>).'))
+                                'Add a tap-to-call link (`<a href="tel:+7XXXXXXXXXX">`) and a WhatsApp or Telegram link (`https://wa.me/7XXXXXXXXXX`).'))
         elif not one_tap and biz.get("phoneText") and sure:
             issues.append(Issue("customers", 6, "Phone number can't be tapped",
                                 "Your number is written as plain text, so phone visitors have to copy it by hand; many won't.",
-                                'Wrap the number in a tap-to-call link: <a href="tel:+<your number>">…</a>, and add a WhatsApp link (https://wa.me/<number>).'))
+                                'Wrap the number in a tap-to-call link (`<a href="tel:+7XXXXXXXXXX">…</a>`) and add a WhatsApp link (`https://wa.me/7XXXXXXXXXX`).'))
         elif not one_tap and any_contact and sure:
             issues.append(Issue("customers", 6, "No one-tap call or chat",
                                 "Phone visitors can only reach you through a form, email or another page; most will not bother.",
-                                'Add a tap-to-call link (<a href="tel:+<your number>">) or a WhatsApp/Telegram button (https://wa.me/<number>).'))
+                                'Add a tap-to-call link (`<a href="tel:+7XXXXXXXXXX">`) or a WhatsApp/Telegram button (`https://wa.me/7XXXXXXXXXX`).'))
         # The first screen counts once it has drawn real content; a half-loaded app is not judged.
         drawn = sure or (biz.get("textLength") or 0) >= 1000
         if not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
@@ -188,7 +188,9 @@ def analyze(data: dict) -> dict:
                                 f"After {lcp / 1000:.1f} s the page had still not drawn anything (good is content within 2.5 s).{heavy_hint}", fix))
         else:
             issues.append(Issue("speed", penalty, f"{what} after {lcp / 1000:.1f} s",
-                                f"Visitors wait {lcp / 1000:.1f} s before {seen.removeprefix('the ')} (good is under 2.5 s).{heavy_hint}", fix))
+                                f"Visitors wait {lcp / 1000:.1f} s before "
+                                f"{ {'lcp': 'they see the main content', 'fcp': 'they see anything at all'}.get(kind, 'the page finishes loading') }"
+                                f" (good is under 2.5 s).{heavy_hint}", fix))
     # Server think time (request sent -> first byte); falls back to full TTFB when unknown.
     server_ms = int(d.get("serverMs") or 0)
     ttfb = int(d.get("ttfb") or 0)
@@ -220,7 +222,7 @@ def analyze(data: dict) -> dict:
     if not seo.get("viewport"):
         issues.append(Issue("mobile", 15, "Not set up for phones (no viewport tag)",
                             "Phones show a zoomed-out desktop page with tiny text.",
-                            'Add <meta name="viewport" content="width=device-width, initial-scale=1"> to <head>.'))
+                            'Add `<meta name="viewport" content="width=device-width, initial-scale=1">` to `<head>`.'))
     if m.get("overflow"):
         els = ", ".join(m.get("overflowEls") or [])
         issues.append(Issue("mobile", 8, "Page is wider than a phone screen",
@@ -271,20 +273,20 @@ def analyze(data: dict) -> dict:
     # ---- Basics ----
     if not seo.get("title"):
         issues.append(Issue("basics", 4, "Missing page title", "The browser tab and Google show no title.",
-                            "Add a <title> with your business name and what you offer."))
+                            "Add a `<title>` with your business name and what you offer."))
     if not seo.get("description"):
         issues.append(Issue("basics", 3, "No meta description", "Google invents the snippet under your link.",
-                            'Add <meta name="description" content="…"> with 1–2 sentences about the page.'))
+                            'Add `<meta name="description" content="…">` with 1–2 sentences about the page.'))
     if not seo.get("h1Count"):
         issues.append(Issue("basics", 2, "No main heading (H1)", "Search engines and screen readers can't tell what the page is about.",
-                            "Wrap the main headline in a single <h1>."))
+                            "Wrap the main headline in a single `<h1>`."))
     if not seo.get("ogImage"):
         issues.append(Issue("basics", 1, "No preview image for social shares",
                             "Links shared in Telegram/WhatsApp/Facebook show no picture.",
-                            'Add <meta property="og:image" content="https://…/preview.jpg">.'))
+                            'Add `<meta property="og:image" content="https://…/preview.jpg">`.'))
     if not seo.get("lang"):
         issues.append(Issue("basics", 1, "Page language not set", "Translators and screen readers may guess wrong.",
-                            'Add lang="…" to the <html> tag.'))
+                            'Add `lang="…"` to the `<html>` tag.'))
     if (seo.get("imagesNoAlt") or 0) > 3:
         issues.append(Issue("basics", 1, f"{seo['imagesNoAlt']} images without alt text",
                             "Search engines and blind visitors can't read these images.",
@@ -400,6 +402,8 @@ Rules:
   (encyclopedias, docs, personal blogs) you may skip the price finding.
 - "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
   line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
+- Put every HTML tag, attribute, CSS rule or code snippet in backticks, e.g. `<meta name="description">`:
+  chat apps delete bare HTML tags, which would mangle the fix.
 - Never invent numbers. Only use numbers that appear in the measurements.
 - If there are fewer than 3 findings, add useful low-effort improvements that fit what you see.
 - Write in the language given in "reply_language". Keep technical terms simple."""
