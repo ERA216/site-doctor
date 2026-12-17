@@ -215,7 +215,8 @@ const BIZ_EVAL = (screenH) => {
   const WIDGET = /jivosite|jivo\.|tawk\.to|intercom|crisp\.chat|livechatinc|bitrix24|wazzup|tidio|zendesk|drift\.com|chatra|carrotquest|talk-me|replain|getbutton|whatshelp/;
   const widget = [...document.querySelectorAll("script[src],iframe[src]")].some((s) => WIDGET.test((s.getAttribute("src") || "").toLowerCase()));
   const mailto = links.filter((a) => href(a).startsWith("mailto:"));
-  const CONTACT = /contact|kontakt|контакт|связ|байланыс|support|поддержк|feedback/;
+  // A page of addresses ("Locations", "Find us", "Адреса") is where a café or shop lists its phones.
+  const CONTACT = /contact|kontakt|контакт|связ|байланыс|support|поддержк|feedback|location|find[\s-]?us|visit[\s-]?us|our[\s-]?stores|адрес|мекенжай/;
   const contactLinks = links.filter((a) => CONTACT.test(href(a)) || CONTACT.test((a.textContent || "").toLowerCase()));
   const leadForms = [...document.querySelectorAll("form")].filter((f) => {
     if (f.getAttribute("role") === "search" || f.querySelector('input[type="search"]')) return false;
@@ -270,6 +271,7 @@ const BIZ_EVAL = (screenH) => {
     contactLinks: contactLinks.length, leadForms: leadForms.length,
     actions: actionEls.length, actionFirstScreen: actionFirst.length, actionSample: pick(actionFirst.length ? actionFirst : actionEls),
     oneTapFirstScreen: oneTapFirst, price: PRICE.test(text), screenHeight: H, textLength: text.trim().length, links: links.length, botWall, phoneText, complete, footer, searchFirstScreen: searchFirst, scrollH: document.documentElement.scrollHeight,
+    ready: document.readyState === "complete",
   };
 };
 
@@ -473,15 +475,18 @@ async function mobilePassShared(ctx, ua) {
 // appears there. First-screen fields keep their values from the top of the page.
 async function contactsBelowFold(mp) {
   const top = out.mobile.biz;
-  if (!top || remaining() < 1400) return;
+  if (!top || remaining() < 1100) return;
   try {
     await mp.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await mp.waitForTimeout(Math.min(700, remaining() - 1000));
+    await mp.waitForTimeout(Math.max(200, Math.min(700, remaining() - 800)));
     await mp.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await mp.waitForTimeout(Math.max(0, Math.min(300, remaining() - 900)));
     const low = await mp.evaluate(BIZ_EVAL, 844);
     for (const k of ["tel", "chat", "mailto", "contactLinks", "leadForms", "actions", "textLength", "links"]) top[k] = Math.max(top[k] || 0, low[k] || 0);
     for (const k of ["chatWidget", "price", "phoneText", "complete", "footer"]) top[k] = !!(top[k] || low[k]);
+    // Scrolled to the bottom of a fully loaded page: we have seen all of it, footer or not
+    // (a pizzeria whose page is one photo and a hidden menu has no contacts anywhere).
+    if (low.ready) top.complete = true;
     top.scrolled = true;
   } catch { /* keep what the top of the page showed */ }
 }

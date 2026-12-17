@@ -604,6 +604,22 @@ class UrlAndScoringTests(unittest.TestCase):
         # Only a whole part of the address counts: /blog/ or /uses/ name no country.
         self.assertIn("<country code>", fixes(shop("https://brand.com/blog/uses")))
 
+        # Joe's Pizza: a photo-only first screen, "ORDER NOW" lower down, page not seen to a footer.
+        # It loaded and we have its phone screenshot, so the missing button is a fact, not a guess.
+        photo = shop("https://pizza.example.com", actions=3, actionFirstScreen=0, actionSample=["ORDER NOW"],
+                     complete=False, textLength=653, contactLinks=1)
+        photo["shots"] = {"desktop": "/r/x/desktop.jpg", "mobile": "/r/x/mobile.jpg"}
+        photo["desktop"]["load"] = 2100
+        a = report.analyze(photo)
+        self.assertIn("No action button on the first phone screen", [i["title"] for i in a["issues"]])
+        self.assertIs(a["vitals"]["customers"]["action_first_screen"], False)
+        # Still loading (no load event, no phone screenshot): not judged.
+        photo.pop("shots")
+        photo["desktop"]["load"] = None
+        a = report.analyze(photo)
+        self.assertNotIn("No action button on the first phone screen", [i["title"] for i in a["issues"]])
+        self.assertIsNone(a["vitals"]["customers"]["action_first_screen"])
+
         # Sells nothing (no prices, buttons, phone, chat, forms): one mild note, no buyer talk.
         page = shop("https://example.com", actions=0, actionFirstScreen=0, textLength=150)
         customers = [i for i in report.analyze(page)["issues"] if i["area"] == "customers"]

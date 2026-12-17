@@ -144,6 +144,15 @@ def looks_commercial(biz: dict) -> bool:
                                      "actions", "searchFirstScreen"))
 
 
+def first_screen_drawn(data: dict, biz: dict) -> bool:
+    """Has the first screen drawn real content, so a missing action button there is a fact?
+    Yes when the whole page was seen, when it has plenty of text, or when the page finished
+    loading and we have the phone screenshot (a photo-only first screen is still a first screen)."""
+    if biz.get("complete", True) or (biz.get("textLength") or 0) >= 1000:
+        return True
+    return bool((data.get("shots") or {}).get("mobile") and (data.get("desktop") or {}).get("load"))
+
+
 def business_signals(data: dict) -> tuple[dict, bool]:
     """Contact and call-to-action signals, preferring the phone page. Returns ({}, False) when
     neither pass measured them, so missing data never costs points."""
@@ -195,7 +204,7 @@ def analyze(data: dict) -> dict:
                                 "Phone visitors can only reach you through a form, email or another page; most will not bother.",
                                 f'Add a tap-to-call link (`<a href="{tel}">`) or a WhatsApp/Telegram button (`{wa}`).'))
         # The first screen counts once it has drawn real content; a half-loaded app is not judged.
-        drawn = sure or (biz.get("textLength") or 0) >= 1000
+        drawn = first_screen_drawn(data, biz)
         if commercial and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
             seen = [s for s in (biz.get("actionSample") or []) if s]
             where = f" (found lower down: “{seen[0]}”)" if seen and biz.get("actions") else ""
@@ -390,7 +399,7 @@ def analyze(data: dict) -> dict:
             "call": bool(biz.get("tel")) or (None if not biz.get("complete", True) else False),
             "chat": bool(biz.get("chat")) or (None if not biz.get("complete", True) else False),
             "action_first_screen": bool(biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) or (
-                False if biz.get("complete", True) or (biz.get("textLength") or 0) >= 1000 else None),
+                False if first_screen_drawn(data, biz) else None),
             "prices": bool(biz.get("price")) or (None if not biz.get("complete", True) else False),
         } if biz else None,
     }
