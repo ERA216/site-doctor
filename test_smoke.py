@@ -432,7 +432,7 @@ class UrlAndScoringTests(unittest.TestCase):
         penalties = [i["penalty"] for i in bad["issues"]]
         self.assertEqual(penalties, sorted(penalties, reverse=True))
         titles = " | ".join(i["title"] for i in bad["issues"])
-        self.assertIn("1 JavaScript error(s)", titles)  # "Failed to load resource" is not double-counted
+        self.assertIn("1 JavaScript error", titles)  # "Failed to load resource" is not double-counted
         self.assertIn("No HTTPS", titles)
         fallback = report.fallback_writeup(bad)
         self.assertEqual(len(fallback["fixes"]), 3)
@@ -514,6 +514,32 @@ class UrlAndScoringTests(unittest.TestCase):
         first["desktop"].update(lcp=0, fcp=2700)
         self.assertEqual(report.main_content(first), (2700, "fcp"))
         self.assertEqual([i["title"] for i in report.analyze(first)["issues"]], ["First content appears after 2.7 s"])
+
+    def test_details_translation_keeps_the_layout(self) -> None:
+        # Seen in the real chat: a model asked to translate the whole markdown block returned it in
+        # English, on one line (one giant heading). Now only the texts go to the model, as JSON.
+        a = report.analyze(fake_probe("http://shop.example.com"))
+        last = {"url": "http://shop.example.com", "analysis": a}
+        n = len(a["issues"])
+
+        def answer(items):
+            return lambda body, timeout: {"choices": [{"message": {"content": json.dumps({"items": items}, ensure_ascii=False)}}]}
+
+        ru = [{"title": f"Проблема {i}", "detail": "Описание.", "fix": "Добавьте `<h1>`."} for i in range(n)]
+        with patch.object(report, "_post_chat", answer(ru)), patch.object(report, "candidate_models", lambda: ["m"]):
+            tr = report.translate_findings(a["issues"], "Russian", 3.0)
+        text = site_doctor.render_details(last, tr["items"], "ru")
+        self.assertIn("### 🩺 Все находки", text)
+        self.assertIn("1. **Проблема 0** _(", text)
+        self.assertIn("\n\n   ↳ Как исправить: Добавьте `<h1>`.", text)
+        self.assertIn("клиенты 0/25", text)
+        # Untranslated or incomplete answers are refused, so the caller shows the English details.
+        english = [{k: i[k] for k in ("title", "detail", "fix")} for i in a["issues"]]
+        for bad in (english, ru[:-1]):
+            with patch.object(report, "_post_chat", answer(bad)), patch.object(report, "candidate_models", lambda: ["m"]):
+                with self.assertRaises(Exception):
+                    report.translate_findings(a["issues"], "Russian", 3.0)
+        self.assertIn("### 🩺 All findings", site_doctor.render_details(last, None, "ru"))
 
     def test_unfinished_page_weight_is_a_lower_bound(self) -> None:
         data = fake_probe("https://good.example.com", good=True)

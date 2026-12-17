@@ -38,6 +38,7 @@ from report import (
     blocked_by_bot_protection,
     candidate_models,
     llm_text,
+    translate_findings,
     unreachable_reason,
     write_report,
 )
@@ -84,6 +85,8 @@ LABELS = {
         "score_note": "100 = nothing wrong found. Each problem takes points off, more for what costs you visitors "
                       "or customers. 90+ healthy · 70–89 needs work · 50–69 struggling · below 50 critical.",
         "cust": "Customers", "call": "call", "chat": "chat", "action": "action button on 1st screen", "prices": "prices",
+        "areas": {"customers": "customers", "speed": "speed", "mobile": "mobile", "errors": "errors",
+                  "basics": "basics", "security": "security"},
     },
     "ru": {
         "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "vitals": "Показатели",
@@ -101,6 +104,8 @@ LABELS = {
         "score_note": "100 — проблем не нашли. За каждую проблему снимаем баллы, больше — за то, из-за чего вы теряете "
                       "посетителей и клиентов. 90+ всё хорошо · 70–89 есть что улучшить · 50–69 много проблем · ниже 50 критично.",
         "cust": "Клиенты", "call": "звонок", "chat": "чат", "action": "кнопка действия на 1-м экране", "prices": "цены",
+        "areas": {"customers": "клиенты", "speed": "скорость", "mobile": "телефон", "errors": "ошибки",
+                  "basics": "основы", "security": "безопасность"},
     },
 }
 
@@ -291,20 +296,25 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
     return protect_code("\n".join(lines))
 
 
-def render_details(last: dict) -> str:
-    L = LABELS["en"]  # findings are written in English; other languages get a model translation
+def render_details(last: dict, texts: list[dict] | None = None, labels: str = "en") -> str:
+    """All findings. The findings are written in English; `texts` (same order) carries their
+    translated title/detail/fix, with `labels` the matching label set. The markdown is always
+    built here, never by a model, so the layout cannot get lost in translation."""
+    L = LABELS[labels if texts else "en"]
     host = urlparse(last["url"]).netloc.removeprefix("www.")
     issues = last["analysis"]["issues"]
+    texts = texts if texts and len(texts) == len(issues) else issues
     lines = [f"### 🩺 {L['details_title']}: {host} ({last['analysis']['score']}/100)", ""]
     if not issues:
         lines.append(L["no_issues"])
-    for idx, issue in enumerate(issues, start=1):
+    for idx, (issue, text) in enumerate(zip(issues, texts), start=1):
+        area = L["areas"].get(issue["area"], issue["area"])
         # Blank lines keep finding, detail and fix apart in chat markdown (see render_report).
-        lines += [f"{idx}. **{issue['title']}** _({issue['area']}, −{issue['penalty']})_", "",
-                  f"   {issue['detail']}", "",
-                  f"   ↳ {L['fix_label']}: {issue['fix']}", ""]
+        lines += [f"{idx}. **{text['title']}** _({area}, −{issue['penalty']})_", "",
+                  f"   {text['detail']}", "",
+                  f"   ↳ {L['fix_label']}: {text['fix']}", ""]
     # Points per area out of its maximum, so the total score adds up for the reader.
-    areas = " · ".join(f"{k} {v}/{AREA_MAX.get(k, '?')}" for k, v in last["analysis"]["areas"].items())
+    areas = " · ".join(f"{L['areas'].get(k, k)} {v}/{AREA_MAX.get(k, '?')}" for k, v in last["analysis"]["areas"].items())
     lines += ["", f"`{areas}`"]
     return protect_code("\n".join(lines))
 
@@ -466,17 +476,13 @@ class SiteDoctor:
         words = set(re.findall(r"[\w]+", user_text.lower()))
         if last and words & DETAIL_WORDS and len(words) <= 4:
             details = render_details(last)
-            if language != "English" and candidate_models():
+            issues = last["analysis"]["issues"]
+            if language != "English" and issues and candidate_models():
                 try:
-                    translated = await asyncio.to_thread(
-                        llm_text,
-                        f"Translate this website report into {language}. Keep the markdown, line breaks, blank "
-                        "lines, emoji, numbers, file names, URLs and HTML/code snippets exactly as they are. "
-                        "Write natural, grammatical text: make nouns agree with the numbers before them. "
-                        "Output only the translation.",
-                        details, 7.0,
-                    )
-                    return {"text": protect_code(translated["text"]), "model": translated["model"], "status": "completed"}
+                    started = time.perf_counter()
+                    tr = await asyncio.to_thread(translate_findings, issues, language, 8.0)
+                    return {"text": render_details(last, tr["items"], _labels_key(language)), "status": "completed",
+                            "model": tr["model"], "latency_ms": int((time.perf_counter() - started) * 1000)}
                 except Exception as exc:  # noqa: BLE001 - English details are fine as a fallback
                     LOGGER.warning("Details translation failed: %s", str(exc)[:160])
             return {"text": details, "model": "rules", "status": "completed"}

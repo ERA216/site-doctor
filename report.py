@@ -181,7 +181,7 @@ def analyze(data: dict) -> dict:
             issues.append(Issue("speed", penalty, title,
                                 f"From our data centre on a fast line {when} {lcp / 1000:.1f} s ({seen}). A phone on 4G "
                                 f"({PHONE_MBPS} Mbit/s, +{MOBILE_EXTRA_RTT_MS} ms per round trip) must also download {kb} KB "
-                                f"from {d.get('criticalOrigins') or 1} server(s) first, so expect about {phone / 1000:.1f} s"
+                                f"from {d.get('criticalOrigins') or 1} server{'s' if (d.get('criticalOrigins') or 1) != 1 else ''} first, so expect about {phone / 1000:.1f} s"
                                 f"{' or more' if kind in ('blank', 'fcp') else ''}, longer on older phones (good is under 2.5 s)."
                                 f"{heavy_hint}", fix))
         elif kind == "blank":
@@ -257,7 +257,7 @@ def analyze(data: dict) -> dict:
         if not e.startswith("Failed to load resource")
     ]
     if js:
-        issues.append(Issue("errors", min(8, 2 * len(js)), f"{len(js)} JavaScript error(s)",
+        issues.append(Issue("errors", min(8, 2 * len(js)), f"{len(js)} JavaScript error{'s' if len(js) != 1 else ''}",
                             f"First error: “{js[0][:120]}”. Broken scripts can silently break forms, carts and menus.",
                             "Open the browser console on the page and fix the listed errors."))
     page_urls = {(data.get("finalUrl") or "").rstrip("/"), (data.get("url") or "").rstrip("/")}
@@ -266,14 +266,14 @@ def analyze(data: dict) -> dict:
     if failed:
         f0 = failed[0]
         what = f"HTTP {f0['status']}" if f0.get("status") else f0.get("error", "failed")
-        issues.append(Issue("errors", min(8, 2 * len(failed)), f"{len(failed)} file(s) failed to load",
+        issues.append(Issue("errors", min(8, 2 * len(failed)), f"{len(failed)} file{'s' if len(failed) != 1 else ''} failed to load",
                             f"For example {_short_url(f0['url'])} ({what}).",
                             "Remove or fix references to missing images, scripts and fonts."))
     broken = links.get("broken") or []
     if broken:
         b0 = broken[0]
         what = f"HTTP {b0['status']}" if b0.get("status") else b0.get("error", "unreachable")
-        issues.append(Issue("errors", min(10, 3 * len(broken)), f"{len(broken)} broken link(s)",
+        issues.append(Issue("errors", min(10, 3 * len(broken)), f"{len(broken)} broken link{'s' if len(broken) != 1 else ''}",
                             f"Out of {links.get('checked', 0)} links checked, {len(broken)} lead nowhere, e.g. {_short_url(b0['url'])} ({what}).",
                             "Update or remove the dead links."))
 
@@ -544,6 +544,47 @@ def write_report(data: dict, analysis: dict, reply_language: str, timeout: float
         except Exception as exc:  # noqa: BLE001 - any model failure falls back to rules
             LOGGER.warning("LLM write-up failed, using rules: %s: %s", type(exc).__name__, str(exc)[:200])
     return fallback_writeup(analysis)
+
+
+_CYRILLIC = re.compile(r"[а-яёәғқңөұүһі]", re.IGNORECASE)
+
+TRANSLATE_PROMPT = (
+    "You translate findings of a website check for a small business owner. You get a JSON object "
+    '{"language": ..., "items": [{"title", "detail", "fix"}, ...]}. Return ONLY a JSON object '
+    '{"items": [...]} with the same number of items in the same order, every text translated into the '
+    "given language: natural and grammatical, nouns agreeing with the numbers before them. Keep numbers, "
+    "units, file names, URLs and anything inside backticks unchanged."
+)
+
+
+def translate_findings(issues: list[dict], language: str, timeout: float) -> dict:
+    """Findings (title/detail/fix) translated by a model, checked item by item. The caller builds
+    the markdown itself: asked to translate a whole markdown block, models dropped line breaks,
+    ran out of tokens or returned the English text unchanged."""
+    items = [{k: str(i.get(k) or "") for k in ("title", "detail", "fix")} for i in issues]
+
+    def call(model: str, left: float) -> dict:
+        body = {
+            "model": model,
+            "messages": [{"role": "system", "content": TRANSLATE_PROMPT},
+                         {"role": "user", "content": json.dumps({"language": language, "items": items}, ensure_ascii=False)}],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+            "max_tokens": 2500,
+        }
+        raw = _post_chat(body, left)
+        text = ((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        out = json.loads(text).get("items") or []
+        if len(out) != len(items) or not all(isinstance(o, dict) and str(o.get("title") or "").strip() for o in out):
+            raise RuntimeError("translation does not match the findings")
+        result = [{k: str(o.get(k) or "").strip() or src[k] for k in ("title", "detail", "fix")}
+                  for o, src in zip(out, items)]
+        if language in ("Russian", "Kazakh") and not all(_CYRILLIC.search(r["title"]) for r in result):
+            raise RuntimeError("translation came back untranslated")
+        return {"items": result, "model": model}
+
+    return hedged(call, timeout)
 
 
 def llm_text(system: str, user_text: str, timeout: float, history: list[dict] | None = None) -> dict:
