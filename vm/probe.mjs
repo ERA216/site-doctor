@@ -39,6 +39,12 @@ function emit() {
   out.elapsedMs = elapsed();
   process.stdout.write("__SD_JSON__" + JSON.stringify(out) + "\n");
 }
+// Exit only once the result line has left: stdout to a pipe is asynchronous on Linux, and an
+// immediate process.exit() cut the line (with both screenshots, ~0.5 MB) short.
+function exitAfterFlush() {
+  setTimeout(() => process.exit(0), 3000).unref();
+  process.stdout.write("", () => process.exit(0));
+}
 // Hard stop: always answer, even if Chrome hangs.
 setTimeout(() => {
   out.error = out.error || "probe budget exceeded";
@@ -48,13 +54,13 @@ setTimeout(() => {
     try { out[shot + "Jpeg"] = out[shot + "Jpeg"] || readFileSync(`${WWW}/${runId}/${shot}.jpg`).toString("base64"); } catch { /* none */ }
   }
   emit();
-  process.exit(0);
+  exitAfterFlush();
 }, BUDGET + 2000).unref();
 
 if (!/^[a-f0-9]{8,32}$/.test(runId || "") || !/^https?:\/\//i.test(target || "")) {
   out.error = "bad arguments";
   emit();
-  process.exit(0);
+  exitAfterFlush();
 }
 const dir = `${WWW}/${runId}`;
 mkdirSync(dir, { recursive: true });
@@ -420,7 +426,7 @@ async function startPhone(ctx, ua) {
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   // Wait for the answer almost to the end of the budget: a partly drawn phone screen beats none.
-  const nav = mp.goto(target, { waitUntil: "commit", timeout: Math.max(1500, remaining() - 500) })
+  const nav = mp.goto(target, { waitUntil: "commit", timeout: Math.max(1500, remaining() - 700) })
     .then(() => { mark("mobileCommitted"); }, (e) => { out.mobile.navError = short(e?.message?.split("\n")[0], 200); });
   return { mp, cdp, nav };
 }
@@ -442,7 +448,8 @@ async function mobilePassShared(ctx, ua, started = null) {
     try {
       const shot = await Promise.race([
         cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 55 }),
-        sleep(2500).then(() => null),
+        // Never past the hard stop (budget + 2 s), which would drop the whole phone pass.
+        sleep(Math.max(600, Math.min(2500, remaining() + 1300))).then(() => null),
       ]);
       if (shot?.data) writeFileSync(`${dir}/mobile.jpg`, Buffer.from(shot.data, "base64"));
     } catch { /* no screenshot */ }
@@ -553,5 +560,5 @@ try {
   emit();
   try { await browser?.close(); } catch { /* CDP disconnect only */ }
   cleanupOldRuns();
-  process.exit(0);
+  exitAfterFlush();
 }

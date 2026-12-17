@@ -453,6 +453,8 @@ class SiteDoctor:
         engine = data.get("engine")
         if not data.get("ok"):
             reason = unreachable_reason(data)
+            LOGGER.info("Unreachable %s: %s (%s), browser %s ms", host, reason,
+                        (data.get("error") or "")[:160], data.get("elapsedMs"))
             return {"text": render_unreachable(data, url, language), "model": "rules",
                     "status": "unreachable", "engine": engine,
                     "report": {**base, "status": "unreachable", "reason": reason, "engine": engine,
@@ -467,9 +469,11 @@ class SiteDoctor:
         llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
         writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
         seconds = time.perf_counter() - started
-        LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s",
+        LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s, phone shot %s %s",
                     host, analysis["score"], data.get("elapsedMs"),
-                    writeup.get("model"), writeup.get("llm_ms", "-"), seconds)
+                    writeup.get("model"), writeup.get("llm_ms", "-"), seconds,
+                    "yes" if data.get("mobileJpeg") or (data.get("shots") or {}).get("mobile") else "no",
+                    data.get("timing") or "")
         text = render_report(data, analysis, writeup, language, seconds)
 
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
