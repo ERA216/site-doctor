@@ -382,6 +382,10 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertEqual(status, 200)
         self.assertEqual(sample["status"], "completed")
         self.assertEqual(len(sample["fixes"]), 3)
+        for pic in ("/brand/avatar.png", "/brand/banner.png"):  # profile pictures for Agentverse
+            with urllib.request.urlopen(f"{self.base}{pic}", timeout=10) as resp:
+                self.assertEqual(resp.headers["Content-Type"], "image/png")
+        self.assertEqual(self.call("/brand/../.env")[0], 404)
         for shot in sample["shots"].values():  # the sample's screenshots are served too
             with urllib.request.urlopen(f"{self.base}{shot}", timeout=10) as resp:
                 self.assertTrue(resp.read().startswith(b"\xff\xd8"))

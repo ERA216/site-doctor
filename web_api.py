@@ -6,6 +6,7 @@ Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for
     POST /api/check  {"url": "...", "lang": "en|ru|kk"}
     GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
     GET  /sample/<name>.jpg|.json       the sample report (olx.kz) and its screenshots
+    GET  /brand/<avatar|banner>.png     profile pictures (Agentverse)
     GET  /                              -> public page: sample report + "check a site", no sign-in
 
 CORS is open so a page on another domain (app.shelled.ai previews) can call it.
@@ -43,6 +44,8 @@ _SAMPLE_RE = re.compile(r"^/sample/([a-z0-9-]{1,40})\.(jpg|json)$")  # no dots o
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 SAMPLE_DIR = STATIC_DIR / "sample"
 _SAMPLE_TYPES = {"jpg": "image/jpeg", "json": "application/json; charset=utf-8"}
+_BRAND_RE = re.compile(r"^/brand/(avatar|banner)\.png$")  # profile pictures for Agentverse
+BRAND_DIR = STATIC_DIR / "brand"
 
 _slots = threading.BoundedSemaphore(MAX_PARALLEL)
 _recent: dict[str, deque] = defaultdict(deque)
@@ -199,6 +202,11 @@ class Handler(BaseHTTPRequestHandler):
             file = SAMPLE_DIR / f"{match.group(1)}.{match.group(2)}"
             if file.is_file():
                 return self._send(200, file.read_bytes(), _SAMPLE_TYPES[match.group(2)], "public, max-age=3600")
+        match = _BRAND_RE.match(path)
+        if match:
+            file = BRAND_DIR / f"{match.group(1)}.png"
+            if file.is_file():
+                return self._send(200, file.read_bytes(), "image/png", "public, max-age=86400")
         return self._json(404, {"status": "error", "error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802
