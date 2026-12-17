@@ -68,7 +68,7 @@ mkdirSync(dir, { recursive: true });
 
 function cleanupOldRuns() {
   try {
-    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    const cutoff = Date.now() - 30 * 24 * 3600 * 1000;  // as long as saved reports (reports_store.KEEP_DAYS)
     for (const name of readdirSync(WWW)) {
       if (name === "index.html") continue;
       const p = `${WWW}/${name}`;

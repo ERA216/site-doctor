@@ -7,3 +7,4 @@ shots/
 .luxor_state.json
 *.log
 .railway_state.json
+reports/

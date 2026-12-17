@@ -2,8 +2,11 @@
 Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for judges.
 
     GET  /api/health                    -> {"ok": true, "browser": ..., "model": ...}
-    GET  /api/check?url=shop.kz&lang=ru -> full report as JSON
-    POST /api/check  {"url": "...", "lang": "en|ru|kk"}
+    GET  /api/check?url=shop.kz&lang=ru[&prev=<id>] -> full report as JSON (with its id and page link;
+                                        compared with the previous report of the same site)
+    POST /api/check  {"url": "...", "lang": "en|ru|kk", "prev": "<id>"}
+    GET  /api/report/<id>               -> a saved report as JSON
+    GET  /report/<id>                   -> the saved report as a page (to share and re-check)
     GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
     GET  /sample/<name>.jpg|.json       the sample report (olx.kz) and its screenshots
     GET  /brand/<avatar|banner>.png     profile pictures (Agentverse)
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import os
@@ -30,6 +34,7 @@ from urllib.parse import parse_qs, urlparse
 
 from local_browser import SHOTS_DIR
 from luxor_browser import BrowserUnavailable
+import reports_store
 from report import candidate_models
 from site_doctor import DOCTOR, extract_url
 
@@ -45,6 +50,8 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 SAMPLE_DIR = STATIC_DIR / "sample"
 _SAMPLE_TYPES = {"jpg": "image/jpeg", "json": "application/json; charset=utf-8"}
 _BRAND_RE = re.compile(r"^/brand/(avatar|banner)\.png$")  # profile pictures for Agentverse
+_REPORT_PAGE_RE = re.compile(r"^/report/([A-Za-z0-9_-]{12})$")
+_REPORT_API_RE = re.compile(r"^/api/report/([A-Za-z0-9_-]{12})$")
 BRAND_DIR = STATIC_DIR / "brand"
 
 _slots = threading.BoundedSemaphore(MAX_PARALLEL)
@@ -87,12 +94,31 @@ s.textContent=j.score!=null?('Score '+j.score+'/100 — '+j.verdict):(j.message|
 
 def _home_page() -> bytes:
     try:
-        return (STATIC_DIR / "index.html").read_bytes()
+        page = (STATIC_DIR / "index.html").read_bytes()
     except OSError:
         return FALLBACK_PAGE.encode("utf-8")
+    if os.getenv("SD_COUNT_VISITORS", "1") == "0":
+        # Local development: the builder's own test visits must not count as real users.
+        page = re.sub(rb"<!-- Merry Shipmas visitor counter[^\n]*\n<script src=\"https://app\.merryshipmas\.com/u\.js\"[^\n]*\n", b"", page)
+    return page
 
 
 HOME_PAGE = _home_page()
+
+
+def report_page(report: dict | None) -> bytes:
+    """The public page, with the link preview (Telegram, WhatsApp) naming the site and its score."""
+    page = HOME_PAGE.decode("utf-8")
+    if not report or report.get("status") != "completed":
+        return HOME_PAGE
+    title = html.escape(f"Site Doctor: {report.get('host')}, {report.get('score')}/100", quote=True)
+    desc = html.escape(str(report.get("verdict") or "")[:200], quote=True)
+    # Functions, not templates: a backslash in a verdict must not be read as a group reference.
+    page = re.sub(r"<title>[^<]*</title>", lambda _: f"<title>{title}</title>", page, count=1)
+    page = re.sub(r'(<meta property="og:title" content=")[^"]*"', lambda m: f'{m.group(1)}{title}"', page, count=1)
+    if desc:
+        page = re.sub(r'(<meta property="og:description" content=")[^"]*"', lambda m: f'{m.group(1)}{desc}"', page, count=1)
+    return page.encode("utf-8")
 
 
 def _client_key(handler: BaseHTTPRequestHandler) -> str:
@@ -117,7 +143,17 @@ def _absolute(shots: dict, base: str) -> dict:
     return {k: (v if str(v).startswith("http") else f"{base}{v}") for k, v in (shots or {}).items()}
 
 
-def run_check(url_text: str, lang: str, client: str, base_url: str) -> tuple[int, dict]:
+def public_report(report: dict, base_url: str) -> dict:
+    """A report as the page and API return it: absolute screenshot links and its page link."""
+    report = dict(report)
+    if report.get("shots"):
+        report["shots"] = _absolute(report["shots"], base_url)
+    if report.get("id"):
+        report["report_url"] = f"{base_url}/report/{report['id']}"
+    return report
+
+
+def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = "") -> tuple[int, dict]:
     """Run one website check for the API. Returns (http_status, json_body)."""
     url = extract_url(url_text or "")
     if not url:
@@ -129,7 +165,8 @@ def run_check(url_text: str, lang: str, client: str, base_url: str) -> tuple[int
     try:
         future = asyncio.run_coroutine_threadsafe(
             asyncio.wait_for(
-                DOCTOR.check(url, url_text, f"web:{client}", DEADLINE_S - 0.5, language=language),
+                DOCTOR.check(url, url_text, f"web:{client}", DEADLINE_S - 0.5, language=language,
+                             previous_id=prev if reports_store.valid_id(prev) else None),
                 timeout=DEADLINE_S,
             ),
             _checks_loop(),
@@ -150,9 +187,7 @@ def run_check(url_text: str, lang: str, client: str, base_url: str) -> tuple[int
         return 500, {"status": "error", "error": "internal", "message": "The check failed, please try again."}
     finally:
         _slots.release()
-    report = dict(result.get("report") or {})
-    if report.get("shots"):
-        report["shots"] = _absolute(report["shots"], base_url)
+    report = public_report(result.get("report") or {}, base_url)
     report["latency_ms"] = int((time.perf_counter() - started) * 1000)
     return 200, report
 
@@ -211,7 +246,17 @@ class Handler(BaseHTTPRequestHandler):
                                     "model": models[0] if models else "rules"})
         if path == "/api/check":
             q = parse_qs(parsed.query)
-            return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0])
+            return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0], q.get("prev", [""])[0])
+        match = _REPORT_API_RE.match(path)
+        if match:
+            saved = reports_store.load(match.group(1))
+            if saved:
+                return self._json(200, public_report(saved, self._base_url()))
+            return self._json(404, {"status": "error", "error": "not_found",
+                                    "message": "This report does not exist or has expired."})
+        match = _REPORT_PAGE_RE.match(path)
+        if match:  # the page loads the report itself; unknown ids get the page with a notice
+            return self._send(200, report_page(reports_store.load(match.group(1))), "text/html; charset=utf-8", "no-cache")
         match = _SHOT_RE.match(path)
         if match:
             file = SHOTS_DIR / "r" / match.group(1) / f"{match.group(2)}.jpg"
@@ -239,14 +284,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"status": "error", "error": "bad_json"})
         if not isinstance(body, dict):
             return self._json(400, {"status": "error", "error": "bad_json"})
-        return self._check(str(body.get("url", "")), str(body.get("lang", "en")))
+        return self._check(str(body.get("url", "")), str(body.get("lang", "en")), str(body.get("prev", "")))
 
-    def _check(self, url_text: str, lang: str) -> None:
+    def _check(self, url_text: str, lang: str, prev: str = "") -> None:
         client = _client_key(self)
         if _rate_limited(client):
             return self._json(429, {"status": "error", "error": "rate_limited",
                                     "message": f"Up to {PER_MINUTE} checks per minute, please wait a bit."})
-        status, payload = run_check(url_text[:500], lang, client, self._base_url())
+        status, payload = run_check(url_text[:500], lang, client, self._base_url(), prev[:20])
         return self._json(status, payload)
 
 
@@ -261,6 +306,12 @@ def start_web_api(port: int | None = None, host: str | None = None) -> Threading
     if host is None:
         host = os.getenv("WEB_HOST", "").strip() or ("0.0.0.0" if os.getenv("PORT", "").strip() else "127.0.0.1")
     (SHOTS_DIR / "r").mkdir(parents=True, exist_ok=True)
+    try:
+        removed = reports_store.cleanup()
+        if removed:
+            LOGGER.info("Removed %d expired reports", removed)
+    except OSError:
+        pass
     try:
         server = ThreadingHTTPServer((host, port), Handler)
     except OSError as exc:

@@ -29,6 +29,9 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     CHROME_PATH=bundled \
     SD_SEQUENTIAL=1 \
     PROBE_BUDGET_MS=8500 \
-    AGENT_MAILBOX=true
+    AGENT_MAILBOX=true \
+    SD_DATA_DIR=/data
+# /data: saved reports and their screenshots. On Railway a volume is mounted there, so report
+# links keep working after a redeploy; without one it is simply part of the container.
 
 CMD ["python", "-u", "agent.py"]

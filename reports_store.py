@@ -1,0 +1,131 @@
+"""
+Saved reports: every completed check gets a short id and a page of its own (/report/<id>),
+so an owner can send it to whoever builds the site, and come back later to re-check.
+
+A re-check of the same site is compared with the previous report: the score change, the
+findings that are gone (fixed) and the ones that are new.
+
+Files live in $SD_DATA_DIR/reports (a persistent disk on the host), one JSON per report,
+plus a small index: who (a hash of the chat sender or web visitor) last checked which site.
+No raw addresses, IPs or names are stored.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{12}$")
+_NUMBER = re.compile(r"[~≥≤]?\d[\d\s.,]*")
+KEEP_DAYS = 30
+_lock = threading.Lock()
+
+
+def data_dir() -> Path:
+    return Path(os.getenv("SD_DATA_DIR", "").strip() or ROOT)
+
+
+def reports_dir() -> Path:
+    return data_dir() / "reports"
+
+
+def owner_key(who: str) -> str:
+    """A stable, non-reversible key for a chat sender or a web visitor."""
+    return hashlib.sha256(f"site-doctor:{who}".encode()).hexdigest()[:20]
+
+
+def valid_id(report_id: str) -> bool:
+    return bool(_ID_RE.match(report_id or ""))
+
+
+def save(report: dict, owner: str = "") -> str:
+    """Store a completed report; returns its id."""
+    folder = reports_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    report_id = secrets.token_urlsafe(9)  # 12 characters
+    body = {**report, "id": report_id}
+    tmp = folder / f".{report_id}.tmp"
+    tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(folder / f"{report_id}.json")
+    if owner and report.get("host"):
+        with _lock:
+            index = _read_index()
+            index[f"{owner}|{report['host']}"] = report_id
+            _write_index(index)
+    return report_id
+
+
+def load(report_id: str) -> dict | None:
+    if not valid_id(report_id):
+        return None
+    try:
+        return json.loads((reports_dir() / f"{report_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def last_for(owner: str, host: str) -> dict | None:
+    """The previous report this owner got for this site, if any."""
+    if not owner or not host:
+        return None
+    with _lock:
+        report_id = _read_index().get(f"{owner}|{host}")
+    return load(report_id) if report_id else None
+
+
+def _issue_key(issue: dict) -> str:
+    """The same finding across checks: numbers in the title change (5 → 3 errors), the finding does not."""
+    title = _NUMBER.sub("#", issue.get("title") or "").strip().lower()
+    return f"{issue.get('area')}:{title}"
+
+
+def compare(previous: dict, current: dict) -> dict | None:
+    """Before → after for two reports of the same site; None if they cannot be compared."""
+    if not previous or previous.get("status") != "completed" or previous.get("host") != current.get("host"):
+        return None
+    before = {_issue_key(i): i for i in previous.get("issues") or []}
+    after = {_issue_key(i): i for i in current.get("issues") or []}
+    return {
+        "previous_id": previous.get("id"),
+        "previous_score": previous.get("score"),
+        "previous_checked_at": previous.get("checked_at"),
+        "delta": (current.get("score") or 0) - (previous.get("score") or 0),
+        "fixed": [before[k]["title"] for k in before if k not in after],
+        "new": [after[k]["title"] for k in after if k not in before],
+        "still": len([k for k in after if k in before]),
+    }
+
+
+def cleanup(now: float | None = None) -> int:
+    """Delete reports older than KEEP_DAYS; returns how many were removed."""
+    cutoff = (now or time.time()) - KEEP_DAYS * 86400
+    removed = 0
+    for file in reports_dir().glob("*.json"):
+        try:
+            if file.name != "index.json" and file.stat().st_mtime < cutoff:
+                file.unlink()
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def _read_index() -> dict:
+    try:
+        return json.loads((reports_dir() / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_index(index: dict) -> None:
+    folder = reports_dir()
+    tmp = folder / ".index.tmp"
+    tmp.write_text(json.dumps(index), encoding="utf-8")
+    tmp.replace(folder / "index.json")

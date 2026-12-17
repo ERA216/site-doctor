@@ -3,8 +3,8 @@ Fallback browser: runs the same vm/probe.mjs on this machine with a local Chrome
 
 Used when the Luxor VM is not available (for example while the Luxor workspace
 network is restricted) and for local development. Screenshots are written to
-./shots/r/<run_id>/ and get public links only when PUBLIC_BASE_URL is set
-(the deployed agent serves ./shots at that address).
+<SD_DATA_DIR or this folder>/shots/r/<run_id>/ and get public links only when PUBLIC_BASE_URL
+is set (the deployed agent serves them at that address).
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ from luxor_browser import JSON_MARKER, BrowserUnavailable, parse_probe_output
 
 ROOT = Path(__file__).resolve().parent
 PROBE = ROOT / "vm" / "probe.mjs"
-SHOTS_DIR = ROOT / "shots"
+# On the host this is a persistent disk, so screenshots of saved reports survive a redeploy.
+SHOTS_DIR = Path(os.getenv("SD_DATA_DIR", "").strip() or ROOT) / "shots"
 
 _CANDIDATES = (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",

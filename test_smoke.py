@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import tempfile
 import os
 import re
 import threading
@@ -19,6 +20,7 @@ from unittest.mock import patch
 
 import agent
 import fetch_users_ping
+import reports_store
 import report
 import site_doctor
 import web_api
@@ -142,6 +144,9 @@ class _FakeBrowserAndLLM(unittest.TestCase):
         os.environ["MS_USERS_ENDPOINT"] = f"{self.mock.base_url}/api/v1/public/users"
         os.environ["MS_PROJECT_ID"] = "proj_fetch_smoke"
         os.environ["MS_INGEST_KEY"] = "test-ingest-key"
+        os.environ.pop("PUBLIC_BASE_URL", None)
+        self._data = tempfile.TemporaryDirectory()  # saved reports go here, not into the project
+        os.environ["SD_DATA_DIR"] = self._data.name
         self.probed: list[str] = []
 
         async def _probe(url: str, budget_ms: int) -> dict:
@@ -154,6 +159,7 @@ class _FakeBrowserAndLLM(unittest.TestCase):
     def tearDown(self) -> None:
         self._probe_patch.stop()
         self.mock.close()
+        self._data.cleanup()
         os.environ.clear()
         os.environ.update(self._orig_env)
 
@@ -352,6 +358,45 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertEqual(status, 200)
         self.assertEqual(body["shots"]["mobile"], f"{self.base}/r/abcdef12/mobile.jpg")
 
+    def test_report_link_recheck_and_compare(self) -> None:
+        """v5: every check gets its own page; a re-check shows before -> after."""
+        status, first, _ = self.call("/api/check", {"url": "https://shop.example.com", "lang": "ru"})
+        self.assertEqual(status, 200)
+        rid = first["id"]
+        self.assertEqual(first["report_url"], f"{self.base}/report/{rid}")
+        self.assertNotIn("compare", first)
+        # The saved report, as JSON and as a page whose link preview names the site and score.
+        status, saved, _ = self.call(f"/api/report/{rid}")
+        self.assertEqual((status, saved["score"], saved["host"]), (200, first["score"], "shop.example.com"))
+        with urllib.request.urlopen(f"{self.base}/report/{rid}", timeout=10) as resp:
+            page = resp.read().decode("utf-8")
+        self.assertIn(f"<title>Site Doctor: shop.example.com, {first['score']}/100</title>", page)
+        self.assertIn(f'content="Site Doctor: shop.example.com, {first["score"]}/100"', page)
+        self.assertEqual(self.call("/api/report/AAAAAAAAAAAA")[0], 404)
+        self.assertEqual(self.call("/api/report/../../.env")[0], 404)
+        with urllib.request.urlopen(f"{self.base}/report/AAAAAAAAAAAA", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)  # the page itself says the report is gone
+
+        # The owner fixes things; the re-check names what was fixed and the score change.
+        async def _fixed(url: str, budget_ms: int) -> dict:
+            return fake_probe(url, good=True)
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_fixed):
+            status, second, _ = self.call("/api/check", {"url": "https://shop.example.com", "lang": "ru", "prev": rid})
+        self.assertEqual(status, 200)
+        cmp = second["compare"]
+        self.assertEqual(cmp["previous_id"], rid)
+        self.assertEqual(cmp["previous_score"], first["score"])
+        self.assertEqual(cmp["delta"], second["score"] - first["score"])
+        self.assertGreater(cmp["delta"], 0)
+        self.assertTrue(cmp["fixed"])
+        self.assertNotEqual(second["id"], rid)
+
+        # Without ?prev the same visitor's last report of that site is used.
+        status, third, _ = self.call("/api/check?url=shop.example.com")
+        self.assertEqual(third["compare"]["previous_id"], second["id"])
+        self.assertEqual(third["compare"]["delta"], third["score"] - second["score"])
+
     def test_serves_screenshots(self) -> None:
         folder = web_api.SHOTS_DIR / "r" / "0123456789abcdef"
         folder.mkdir(parents=True, exist_ok=True)
@@ -505,6 +550,28 @@ class UrlAndScoringTests(unittest.TestCase):
         data["shots"] = {"desktop": data["shots"]["desktop"]}
         text = site_doctor.render_report(data, a, writeup, "Russian", 9.0)
         self.assertIn(f"_{site_doctor.LABELS['ru']['m_shot_none']}_", text.split("\n\n"))
+
+    def test_compare_matches_findings_across_numbers(self) -> None:
+        prev = {"status": "completed", "host": "a.kz", "score": 60, "id": "x" * 12, "checked_at": "2026-12-17T10:00:00+00:00",
+                "issues": [{"area": "errors", "title": "5 JavaScript errors"}, {"area": "basics", "title": "No meta description"},
+                           {"area": "speed", "title": "Main content appears after ~3.6 s on a phone"}]}
+        cur = {"status": "completed", "host": "a.kz", "score": 75,
+               "issues": [{"area": "errors", "title": "2 JavaScript errors"}, {"area": "customers", "title": "No prices shown"},
+                          {"area": "speed", "title": "Main content appears after ~2.9 s on a phone"}]}
+        cmp = reports_store.compare(prev, cur)
+        self.assertEqual(cmp["delta"], 15)
+        self.assertEqual(cmp["fixed"], ["No meta description"])
+        self.assertEqual(cmp["new"], ["No prices shown"])
+        self.assertEqual(cmp["still"], 2)
+        self.assertIsNone(reports_store.compare({**prev, "host": "b.kz"}, cur))  # another site: no comparison
+        text = site_doctor.render_report(fake_probe("http://a.kz"), report.analyze(fake_probe("http://a.kz")),
+                                         {"verdict": "V.", "model": "test", "fixes": []}, "Russian", 9.0,
+                                         compare=cmp, share_url="https://sd.example/report/abcdefghijkl")
+        paragraphs = text.split("\n\n")
+        score = report.analyze(fake_probe("http://a.kz"))["score"]
+        self.assertTrue(any(p.startswith(f"📈 С прошлой проверки (17.12): **60 → {score}** (+15) · ✅ исправлено: No meta description")
+                            for p in paragraphs))
+        self.assertTrue(any("[Отчёт отдельной страницей](https://sd.example/report/abcdefghijkl)" in p for p in paragraphs))
 
     def test_contact_advice_fits_the_site(self) -> None:
         """@plucky-koala: the phone fix assumed +7, and a page selling nothing got buyer advice."""

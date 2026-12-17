@@ -30,6 +30,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+import reports_store
 from local_browser import REAPERS, LocalBrowser
 from luxor_browser import BROWSER as LUXOR, BrowserUnavailable
 from report import (
@@ -77,6 +78,8 @@ LABELS = {
         "js": "JS errors", "failed": "failed files", "broken": "Broken links", "of": "of",
         "shots": "Screenshots", "m_shot": "📱 phone", "d_shot": "🖥 desktop",
         "m_shot_none": "📱 no phone screenshot: the site answered the phone too slowly",
+        "since": "Since your last check", "fixed": "fixed", "new": "new",
+        "share": "🔗 [Your report as a page]({url}): send it to whoever builds your site, re-check it after the fixes",
         "checked_luxor": "Checked live in Chrome on a Luxor cloud VM · desktop + phone-sized screen (390 px)",
         "checked_local": "Checked live in Chrome · desktop + phone-sized screen (390 px)",
         "footer": "Reply **details** for every finding, ask me anything about it, or send another link.",
@@ -97,6 +100,8 @@ LABELS = {
         "js": "Ошибки JS", "failed": "не загрузились", "broken": "Битые ссылки", "of": "из",
         "shots": "Скриншоты", "m_shot": "📱 телефон", "d_shot": "🖥 компьютер",
         "m_shot_none": "📱 снимка телефона нет: сайт слишком долго отвечал телефону",
+        "since": "С прошлой проверки", "fixed": "исправлено", "new": "новое",
+        "share": "🔗 [Отчёт отдельной страницей]({url}): отправьте тому, кто делает ваш сайт, и перепроверьте после исправлений",
         "checked_luxor": "Проверено вживую в Chrome в облачной VM Luxor · компьютер + экран телефона (390 px)",
         "checked_local": "Проверено вживую в Chrome · компьютер + экран телефона (390 px)",
         "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку.",
@@ -264,7 +269,24 @@ def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
     return parts
 
 
-def render_report(data: dict, analysis: dict, writeup: dict, language: str, seconds: float) -> str:
+def _compare_line(cmp: dict, score: int, L: dict) -> str:
+    """📈 Since your last check (17.12): 69 → 78 (+9) · fixed: … · new: …"""
+    when = ""
+    try:
+        when = f" ({datetime.fromisoformat(cmp['previous_checked_at']).strftime('%d.%m')})"
+    except (KeyError, TypeError, ValueError):
+        pass
+    delta = cmp.get("delta") or 0
+    line = f"📈 {L['since']}{when}: **{cmp.get('previous_score')} → {score}** ({delta:+d})"
+    if cmp.get("fixed"):
+        line += f" · ✅ {L['fixed']}: " + "; ".join(cmp["fixed"][:3])
+    if cmp.get("new"):
+        line += f" · ⚠️ {L['new']}: " + "; ".join(cmp["new"][:3])
+    return line
+
+
+def render_report(data: dict, analysis: dict, writeup: dict, language: str, seconds: float,
+                  compare: dict | None = None, share_url: str = "") -> str:
     # The rule-based fallback text is English, so keep the whole reply in one language then.
     L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
     emoji, word = band(analysis["score"])
@@ -277,6 +299,7 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         "",
         f"**{L['score']}: {analysis['score']}/100** {emoji} {L['bands'][word]}",
         "",
+        *([_compare_line(compare, analysis["score"], L), ""] if compare else []),
         f"_{L['score_note']}_",
         "",
         f"_{checked} · {seconds:.1f} s_",
@@ -305,6 +328,8 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         lines += ["", f"📸 {L['shots']}: " + " · ".join(links)]
         if not shots.get("mobile"):
             lines += ["", f"_{L['m_shot_none']}_"]
+    if share_url:
+        lines += ["", L["share"].format(url=share_url)]
     lines += ["", f"_{L['footer']}_"]
     return protect_code("\n".join(lines))
 
@@ -433,8 +458,29 @@ class SiteDoctor:
     def last_report(self, sender: str) -> dict | None:
         return self._last.get(sender)
 
+    def _save_report(self, report: dict, sender: str, previous_id: str | None) -> str:
+        """Compare with this person's previous check of the same site (or the report they
+        re-check), then save. Adds ``compare`` and ``id`` to the report; returns the public
+        link to its page ("" when the host has no public address). Never fails the check."""
+        try:
+            owner = reports_store.owner_key(sender)
+            prev = reports_store.load(previous_id) if previous_id else None
+            if not prev or prev.get("host") != report.get("host"):
+                prev = reports_store.last_for(owner, report.get("host", ""))
+            cmp = reports_store.compare(prev, report) if prev else None
+            if cmp:
+                report["compare"] = cmp
+                LOGGER.info("Re-check of %s: %s -> %s (%d fixed, %d new)", report.get("host"),
+                            cmp["previous_score"], report.get("score"), len(cmp["fixed"]), len(cmp["new"]))
+            report["id"] = reports_store.save(report, owner)
+        except OSError as exc:
+            LOGGER.warning("Report not saved: %s", exc)
+            return ""
+        base = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+        return f"{base}/report/{report['id']}" if base else ""
+
     async def check(self, url: str, user_text: str, sender: str, deadline_s: float,
-                    language: str | None = None) -> dict:
+                    language: str | None = None, previous_id: str | None = None) -> dict:
         """Check one website. Returns chat markdown in ``text`` and the same result as
         structured data in ``report`` (used by the web API / companion page)."""
         started = time.perf_counter()
@@ -479,7 +525,6 @@ class SiteDoctor:
                     "yes" if data.get("mobileJpeg") or (data.get("shots") or {}).get("mobile") else "no",
                     data.get("timing") or "", (data.get("mobile") or {}).get("hops") or "",
                     data.get("cpus") or "", (data.get("links") or {}).get("checked"))
-        text = render_report(data, analysis, writeup, language, seconds)
 
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
         self._remember(sender, {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
@@ -504,6 +549,9 @@ class SiteDoctor:
             "model": writeup.get("model", "rules"),
             "seconds": round(seconds, 1),
         }
+        share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id)
+        text = render_report(data, analysis, writeup, language, seconds,
+                             compare=report.get("compare"), share_url=share_url)
         return {"text": text, "model": writeup.get("model", "rules"), "status": "completed",
                 "engine": engine, "score": analysis["score"], "report": report}
 

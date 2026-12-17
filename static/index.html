@@ -27,6 +27,7 @@ input,select,button{font:inherit;padding:11px 13px;border-radius:10px;border:1px
 input{flex:1 1 240px;min-width:0}
 button{background:var(--accent);color:#fff;border:0;cursor:pointer;font-weight:600}
 button:disabled{opacity:.6;cursor:wait}
+button.ghost{background:#eef3fe;color:var(--accent)}
 .hint{color:var(--muted);font-size:14px;margin-top:8px}
 .status{margin-top:10px;font-weight:600}
 .status.err{color:var(--bad)}
@@ -38,6 +39,12 @@ button:disabled{opacity:.6;cursor:wait}
 .good{color:var(--good)}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .verdict{font-size:18px;font-weight:600;flex:1 1 300px}
 .meta{color:var(--muted);font-size:14px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.actions a{font-size:14px;font-weight:600}
+.actions .hint{flex-basis:100%;margin:0}
+.cmp{border-left:4px solid var(--good)}
+.cmp .delta{font-size:24px;font-weight:700}
+.cmp ul{margin:6px 0 10px;padding-left:20px}
 .areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 22px;margin-top:8px}
 .area{font-size:14px}
 .area .row{display:flex;justify-content:space-between}
@@ -68,38 +75,69 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
 <body>
 <main>
   <h1>🩺 Site Doctor</h1>
-  <p class="lead">Send any website link. In about 15 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.</p>
+  <p class="lead" data-t="lead">Send any website link. In about 15 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.</p>
 
   <section class="card" aria-labelledby="try">
-    <h2 id="try">Check a website (no sign-up)</h2>
+    <h2 id="try" data-t="try">Check a website (no sign-up)</h2>
     <form id="form">
-      <input id="url" name="url" aria-label="Website address" placeholder="yourshop.com" autocomplete="url" inputmode="url" required>
-      <select id="lang" aria-label="Report language">
+      <input id="url" name="url" aria-label="Website address" placeholder="yourshop.kz" autocomplete="url" inputmode="url" required>
+      <select id="lang" aria-label="Language">
         <option value="en">English</option>
         <option value="ru">Русский</option>
         <option value="kk">Қазақша</option>
       </select>
-      <button id="go" type="submit">Check</button>
+      <button id="go" type="submit" data-t="check">Check</button>
     </form>
-    <p class="hint">Public websites only. Up to 6 checks a minute. Or chat with the agent in
-      <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">ASI:One</a> (sign-in required there) and ask follow-up questions.</p>
+    <p class="hint"><span data-t="hint">Public websites only. Up to 6 checks a minute. Or chat with the agent in</span>
+      <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">ASI:One</a> <span data-t="hint2">(sign-in required there) and ask follow-up questions.</span></p>
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </section>
 
   <div id="report" aria-live="polite"></div>
 
   <footer>
-    Site Doctor is a Fetch.ai agent (<a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">@site-doctor</a>).
-    The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.
+    <span data-t="footer">Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.</span>
+    <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">@site-doctor</a> ·
     JSON API: <code>GET /api/check?url=example.com&amp;lang=en</code>
   </footer>
 </main>
 
 <script>
+// Page texts in the visitor's language (the select switches them; reports keep their own language).
+const UI = {
+  en: {lead: "Send any website link. In about 15 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.",
+       try: "Check a website (no sign-up)", check: "Check",
+       hint: "Public websites only. Up to 6 checks a minute. Or chat with the agent in", hint2: "(sign-in required there) and ask follow-up questions.",
+       footer: "Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.",
+       checking: "Opening the site in Chrome, desktop and phone… about 15 s", failed: "The check failed, please try again.",
+       offline: "Could not reach Site Doctor, please try again.", sample: "Sample report: a real check of olx.kz",
+       shared: "Report", notFound: "This report does not exist or has expired. Check the site again below.",
+       copy: "Copy link", copied: "Copied ✓", recheck: "Re-check now", shareHint: "Send this page to whoever builds your site. Fix, then re-check to see what changed.",
+       cmpTitle: "Before → after", since: d => `since the check on ${d}`, fixed: "Fixed", news: "New", still: n => `Still to fix: ${n}`, same: "No change in findings."},
+  ru: {lead: "Пришлите ссылку на любой сайт. Примерно за 15 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
+       try: "Проверить сайт (без регистрации)", check: "Проверить",
+       hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
+       footer: "Site Doctor — агент Fetch.ai. Оценка считается по постоянным правилам из того, что измерил браузер; ИИ только пишет понятный текст.",
+       checking: "Открываю сайт в Chrome, компьютер и телефон… около 15 с", failed: "Проверка не удалась, попробуйте ещё раз.",
+       offline: "Не удалось связаться с Site Doctor, попробуйте ещё раз.", sample: "Пример отчёта: настоящая проверка olx.kz",
+       shared: "Отчёт", notFound: "Такого отчёта нет или срок его хранения истёк. Проверьте сайт заново ниже.",
+       copy: "Скопировать ссылку", copied: "Скопировано ✓", recheck: "Перепроверить", shareHint: "Отправьте эту страницу тому, кто делает ваш сайт. Исправьте и перепроверьте, чтобы увидеть, что изменилось.",
+       cmpTitle: "Было → стало", since: d => `с проверки ${d}`, fixed: "Исправлено", news: "Новое", still: n => `Осталось исправить: ${n}`, same: "Находки не изменились."},
+  kk: {lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 15 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
+       try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
+       hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
+       footer: "Site Doctor — Fetch.ai агенті. Баға браузер өлшеген деректерден тұрақты ережелермен есептеледі; ЖИ тек түсінікті мәтін жазады.",
+       checking: "Сайт Chrome-да ашылуда, компьютер және телефон… шамамен 15 с", failed: "Тексеру сәтсіз болды, қайта көріңіз.",
+       offline: "Site Doctor-ға қосылу мүмкін болмады, қайта көріңіз.", sample: "Үлгі есеп: olx.kz сайтының нақты тексерісі",
+       shared: "Есеп", notFound: "Мұндай есеп жоқ немесе сақталу мерзімі өтіп кеткен. Сайтты төменде қайта тексеріңіз.",
+       copy: "Сілтемені көшіру", copied: "Көшірілді ✓", recheck: "Қайта тексеру", shareHint: "Бұл бетті сайтыңызды жасайтын адамға жіберіңіз. Түзетіп, не өзгергенін көру үшін қайта тексеріңіз.",
+       cmpTitle: "Бұрын → қазір", since: d => `${d} тексеруден бері`, fixed: "Түзетілді", news: "Жаңа", still: n => `Әлі түзету керек: ${n}`, same: "Табылғандар өзгерген жоқ."},
+};
+// Report labels follow the report's own language.
 const LABELS = {
   en: {areas: {customers: "Customers", speed: "Speed", mobile: "Phone", errors: "Errors", basics: "Basics", security: "Security"},
        yours: "Your report", locale: "en-GB", fixes: "Top 3 fixes", see: "What visitors see", desktop: "Desktop", phone: "Phone", noPhone: "No phone screenshot: the site answered the phone too slowly.", measurements: "Measurements",
-       all: n => `All ${n} findings`, checked: "checked", in: "in", browser: "Browser", writeup: "write-up",
+       all: n => `All ${n} findings`, meta: (when, s) => `checked ${when} in ${s} s`, browser: "Browser", writeup: "write-up",
        v: {phone: "main content on a 4G phone (estimate)", desktop: "main content, fast desktop connection",
            weight: "page weight", requests: "requests", fits: "Fits", wide: "Too wide", screen: "on a phone screen",
            errors: "JavaScript errors / failed files", of: "of", broken: "links broken", contact: "ways to call or chat",
@@ -107,19 +145,28 @@ const LABELS = {
            none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)"}},
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
        yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
-       all: n => `Все находки (${n})`, checked: "проверено", in: "за", browser: "Браузер", writeup: "текст",
+       all: n => `Все находки (${n})`, meta: (when, s) => `проверено ${when} за ${s} с`, browser: "Браузер", writeup: "текст",
        v: {phone: "основной контент на телефоне в 4G (оценка)", desktop: "основной контент, быстрый интернет на компьютере",
            weight: "вес страницы", requests: "запросов", fits: "Помещается", wide: "Шире экрана", screen: "на экране телефона",
            errors: "ошибки JavaScript / файлы не загрузились", of: "из", broken: "ссылок не работают", contact: "как позвонить или написать",
            call: "звонок", chat: "чат", unsure: "Не подтверждено", unsureWhy: "кнопки звонка и чата (страница ещё грузилась)",
            none: "Не найдено", yes: "Да", no: "Нет", https: "защищённое соединение (HTTPS)"}},
+  kk: {areas: {customers: "Клиенттер", speed: "Жылдамдық", mobile: "Телефон", errors: "Қателер", basics: "Негіздер", security: "Қауіпсіздік"},
+       yours: "Сіздің есебіңіз", locale: "ru-RU", dateStyle: "short", fixes: "Ең маңызды 3 түзету", see: "Келушілер не көреді", desktop: "Компьютер", phone: "Телефон", noPhone: "Телефон скриншоты жоқ: сайт телефонға тым баяу жауап берді.", measurements: "Өлшемдер",
+       all: n => `Барлық табылғандар (${n})`, meta: (when, s) => `${when} тексерілді, ${s} с`, browser: "Браузер", writeup: "мәтін",
+       v: {phone: "4G телефонда негізгі контент (бағалау)", desktop: "негізгі контент, компьютерде жылдам интернет",
+           weight: "бет салмағы", requests: "сұраныс", fits: "Сыяды", wide: "Экраннан кең", screen: "телефон экранында",
+           errors: "JavaScript қателері / жүктелмеген файлдар", of: "/", broken: "сілтеме жұмыс істемейді", contact: "қоңырау шалу немесе жазу",
+           call: "қоңырау", chat: "чат", unsure: "Расталмады", unsureWhy: "қоңырау және чат түймелері (бет әлі жүктелуде)",
+           none: "Табылмады", yes: "Иә", no: "Жоқ", https: "қорғалған байланыс (HTTPS)"}},
 };
-const labelsFor = lang => /^russian/i.test(lang || "") ? LABELS.ru : LABELS.en;
+const langKey = s => /^(kk|kz|kazakh)/i.test(s || "") ? "kk" : /^(ru|russian)/i.test(s || "") ? "ru" : "en";
 let L = LABELS.en;
+let T = UI.en;
 const $ = (tag, attrs = {}, ...kids) => {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") el.className = v; else el.setAttribute(k, v);
+    if (k === "class") el.className = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v);
   }
   for (const kid of kids) if (kid != null && kid !== "") el.append(kid instanceof Node ? kid : String(kid));
   return el;
@@ -130,6 +177,16 @@ const rich = text => { const span = document.createElement("span");
   return span; };
 const tone = s => s >= 90 ? "good" : s >= 70 ? "ok" : "bad";
 const sec = v => v == null ? "–" : `${v} s`;
+const hostOf = u => String(u || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#:]/)[0];
+const lastKey = host => `sd_last:${host}`;
+const remember = r => { try { if (r.id && r.host) localStorage.setItem(lastKey(r.host), r.id); } catch {} };
+const lastId = host => { try { return localStorage.getItem(lastKey(host)) || ""; } catch { return ""; } };
+
+function setUi(lang) {
+  T = UI[lang] || UI.en;
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach(el => { el.textContent = T[el.dataset.t]; });
+}
 
 function vitals(v) {
   const c = v.customers || {};
@@ -152,29 +209,60 @@ function vitals(v) {
   return $("div", {class: "vitals"}, ...items.map(([big, small]) => $("div", {class: "vital"}, $("b", {}, big), $("span", {}, small))));
 }
 
+// Browsers have no proper Kazakh date names yet ("2026 M12 17"): Kazakh uses 17.12.2026, 21:41.
+const fmtDate = iso => iso ? new Date(iso).toLocaleString(L.locale, {dateStyle: L.dateStyle || "medium", timeStyle: "short"}) : "";
+
+function compareCard(c, score) {
+  const d = c.delta || 0;
+  const list = (title, items) => items && items.length ? [$("h3", {}, title), $("ul", {}, ...items.map(x => $("li", {}, rich(x))))] : [];
+  return $("section", {class: "card cmp"},
+    $("h2", {}, T.cmpTitle),
+    $("p", {}, $("span", {class: `delta ${d > 0 ? "good" : d < 0 ? "bad" : ""}`}, `${c.previous_score} → ${score} (${d > 0 ? "+" : ""}${d})`),
+      " ", $("span", {class: "meta"}, T.since(fmtDate(c.previous_checked_at)))),
+    ...list(`✅ ${T.fixed}`, c.fixed), ...list(`⚠️ ${T.news}`, c.new),
+    $("p", {class: "meta"}, (c.fixed || []).length || (c.new || []).length ? T.still(c.still ?? 0) : T.same));
+}
+
+function actions(r) {
+  if (!r.report_url) return "";
+  const copy = $("button", {type: "button", class: "ghost", onclick: async () => {
+    try { await navigator.clipboard.writeText(r.report_url); } catch {
+      const tmp = $("input", {value: r.report_url}); document.body.append(tmp); tmp.select(); document.execCommand("copy"); tmp.remove(); }
+    copy.textContent = T.copied; setTimeout(() => { copy.textContent = T.copy; }, 2000);
+  }}, T.copy);
+  const again = $("button", {type: "button", onclick: () => runCheck(r.final_url || r.url, langKey(r.language), r.id, again)}, T.recheck);
+  const text = encodeURIComponent(`Site Doctor: ${r.host} ${r.score}/100`);
+  const link = encodeURIComponent(r.report_url);
+  return $("div", {class: "actions"}, again, copy,
+    $("a", {href: `https://t.me/share/url?url=${link}&text=${text}`, target: "_blank", rel: "noopener"}, "Telegram"),
+    $("a", {href: `https://wa.me/?text=${text}%20${link}`, target: "_blank", rel: "noopener"}, "WhatsApp"),
+    $("p", {class: "hint"}, T.shareHint));
+}
+
 function render(r, heading) {
   const box = document.getElementById("report");
   box.replaceChildren();
-  L = labelsFor(r.language);
+  L = LABELS[langKey(r.language)];
   if (r.status !== "completed") {
-    box.append($("section", {class: "card"}, $("h2", {}, r.host || "Result"), $("p", {}, r.message || "The check could not be completed.")));
+    box.append($("section", {class: "card"}, $("h2", {}, r.host || "Result"), $("p", {}, r.message || T.failed)));
     return;
   }
   const t = tone(r.score);
-  const when = r.checked_at ? new Date(r.checked_at).toLocaleString(L.locale, {dateStyle: "medium", timeStyle: "short"}) : "";
+  if (heading !== T.sample) document.title = `Site Doctor: ${r.host}, ${r.score}/100`;
   const main = $("section", {class: "card"},
     $("span", {class: "tag"}, heading || L.yours),
     $("div", {class: "top"},
       $("div", {class: `score ${t}`, "aria-label": `Score ${r.score} out of 100`}, $("div", {}, r.score, $("small", {}, "/ 100"))),
       $("div", {class: "verdict"}, $("p", {}, `${r.band_emoji || ""} `, rich(r.verdict)),
-        $("p", {class: "meta"}, `${r.final_url || r.url} · ${L.checked} ${when} ${L.in} ${r.seconds} s`))),
+        $("p", {class: "meta"}, `${r.final_url || r.url} · ${L.meta(fmtDate(r.checked_at), r.seconds)}`))),
     $("div", {class: "areas"}, ...Object.entries(r.areas || {}).map(([k, a]) => {
       const pct = Math.round(100 * a.score / a.max);
       return $("div", {class: "area"},
         $("div", {class: "row"}, $("span", {}, L.areas[k] || k), $("span", {}, `${a.score}/${a.max}`)),
         $("div", {class: "bar"}, (() => { const i = $("i"); i.style.width = pct + "%";
           i.style.background = `var(--${tone(pct)})`; return i; })()));
-    })));
+    })),
+    actions(r));
   const fixes = $("section", {class: "card"}, $("h2", {}, L.fixes),
     ...(r.fixes || []).map((f, i) => $("div", {class: "fix"},
       $("h3", {}, `${i + 1}. `, rich(f.title)), $("p", {}, rich(f.why)), $("p", {class: "how"}, "↳ ", rich(f.how)))));
@@ -192,29 +280,60 @@ function render(r, heading) {
         $("h3", {}, rich(x.title), " ", $("span", {class: "pen"}, `(${L.areas[x.area] || x.area}, −${x.penalty})`)),
         $("p", {}, rich(x.detail)), $("p", {class: "how"}, "↳ ", rich(x.fix))))),
     $("p", {class: "meta", style: "margin-top:12px"}, `${L.browser}: ${r.engine || "?"} · ${L.writeup}: ${r.model || "rules"}`));
-  box.append(main, fixes, pics, all);
+  box.append(main, ...(r.compare ? [compareCard(r.compare, r.score)] : []), fixes, pics, all);
 }
 
-fetch("/sample/olx-report.json").then(r => r.json())
-  .then(r => render(r, "Sample report: a real check of olx.kz"))
-  .catch(() => {});
-
 const form = document.getElementById("form"), go = document.getElementById("go"), status = document.getElementById("status");
-form.addEventListener("submit", async e => {
-  e.preventDefault();
-  const url = document.getElementById("url").value.trim(), lang = document.getElementById("lang").value;
-  if (!url) return;
-  go.disabled = true; status.className = "status";
-  status.textContent = "Opening the site in Chrome, desktop and phone… about 15 s";
+const langSel = document.getElementById("lang");
+
+async function runCheck(url, lang, prev, button) {
+  const btns = [go, button].filter(Boolean);
+  btns.forEach(b => { b.disabled = true; });
+  status.className = "status"; status.textContent = T.checking;
+  if (button) status.scrollIntoView({behavior: "smooth", block: "center"});
   try {
-    const res = await fetch(`/api/check?url=${encodeURIComponent(url)}&lang=${lang}`);
+    const q = `url=${encodeURIComponent(url)}&lang=${lang}` + (prev ? `&prev=${encodeURIComponent(prev)}` : "");
+    const res = await fetch(`/api/check?${q}`);
     const r = await res.json();
-    if (res.ok) { status.textContent = ""; render(r); document.getElementById("report").scrollIntoView({behavior: "smooth"}); }
-    else { status.className = "status err"; status.textContent = r.message || "The check failed, please try again."; }
+    if (res.ok) {
+      status.textContent = "";
+      render(r);
+      remember(r);
+      // The address bar now holds the report's own link: copy, bookmark or share it as is.
+      if (r.id) history.replaceState(null, "", `/report/${r.id}`);
+      document.getElementById("report").scrollIntoView({behavior: "smooth"});
+    } else { status.className = "status err"; status.textContent = r.message || T.failed; }
   } catch (err) {
-    status.className = "status err"; status.textContent = "Could not reach Site Doctor, please try again.";
-  } finally { go.disabled = false; }
+    status.className = "status err"; status.textContent = T.offline;
+  } finally { btns.forEach(b => { b.disabled = false; }); }
+}
+
+form.addEventListener("submit", e => {
+  e.preventDefault();
+  const url = document.getElementById("url").value.trim();
+  if (url) runCheck(url, langSel.value, lastId(hostOf(url)));
 });
+langSel.addEventListener("change", () => setUi(langSel.value));
+
+// Start in the visitor's language (Kazakh or Russian browsers), English otherwise.
+const startLang = langKey(navigator.language);
+langSel.value = startLang;
+setUi(startLang);
+
+const shared = location.pathname.match(/^\/report\/([A-Za-z0-9_-]{12})$/);
+if (shared) {
+  fetch(`/api/report/${shared[1]}`).then(res => res.ok ? res.json() : Promise.reject(res))
+    .then(r => {
+      // A shared report opens in its own language (a Kazakh report stays Kazakh for whoever opens it).
+      const k = langKey(r.language); langSel.value = k; setUi(k);
+      render(r, T.shared); remember(r); document.getElementById("url").value = r.host || "";
+    })
+    .catch(() => { status.className = "status err"; status.textContent = T.notFound; });
+} else {
+  fetch("/sample/olx-report.json").then(r => r.json())
+    .then(r => render(r, T.sample))
+    .catch(() => {});
+}
 </script>
 <!-- Merry Shipmas visitor counter: a random id kept in this browser, nothing personal. -->
 <script src="https://app.merryshipmas.com/u.js" data-project="e8985419-2e02-4cb3-be2c-e72c649d47e5" defer></script>
