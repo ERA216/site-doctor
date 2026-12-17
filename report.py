@@ -453,6 +453,18 @@ def band(score: int) -> tuple[str, str]:
     return "🔴", "critical"
 
 
+def top_findings(issues: list[dict]) -> list[dict]:
+    """The 3 findings the report leads with, chosen by rules so the same site gets the same
+    top 3 every time: the biggest penalties, but a real customer problem (a lost call or order)
+    always makes the list, ahead of technical noise."""
+    top = issues[:3]
+    if len(issues) > 3 and not any(i["area"] == "customers" for i in top):
+        lost = next((i for i in issues[3:] if i["area"] == "customers" and i["penalty"] >= 6), None)
+        if lost:
+            top = top[:2] + [lost]
+    return top
+
+
 def fallback_writeup(analysis: dict) -> dict:
     issues = analysis["issues"]
     _, word = band(analysis["score"])
@@ -460,7 +472,7 @@ def fallback_writeup(analysis: dict) -> dict:
         verdict = "No serious problems found — fast, mobile-friendly and error-free."
     else:
         verdict = f"Verdict: {word}. The biggest problem: {issues[0]['title'][0].lower()}{issues[0]['title'][1:]}."
-    fixes = [{"title": i["title"], "why": i["detail"], "how": i["fix"]} for i in issues[:3]]
+    fixes = [{"title": i["title"], "why": i["detail"], "how": i["fix"]} for i in top_findings(issues)]
     return {"verdict": verdict, "fixes": fixes, "visual": "", "model": "rules"}
 
 
@@ -471,12 +483,16 @@ Return ONLY a JSON object:
  "fixes": [{"title": "<max 8 words>", "why": "<max 22 words: the business impact>", "how": "<max 25 words: concrete action>"}],
  "visual": "<max 25 words about what the screenshots show (layout/design/mobile problems), or empty string>"}
 Rules:
-- Exactly 3 fixes, most important first. Base them on the measured findings in their given order of importance.
-  You may replace the third fix with a problem that is clearly visible in the screenshots.
+- The verdict must match "score_band" (healthy 90+, needs work 70-89, struggling 50-69, critical below 50): below 90
+  never call the site great, excellent or healthy; you may praise one thing that is measurably good (never speed
+  when a speed finding is in "top_findings"), then name the biggest problem.
+- Exactly 3 fixes. Write one fix for each item of "top_findings", in the SAME ORDER: never reorder, merge or
+  replace them (the order is the owner's priority list and must not change between checks). Each title names
+  the same problem as its finding, written in "reply_language" (translate it, never copy English). If "top_findings" has fewer than 3 items, add low-effort improvements from
+  "other_findings" or from what the screenshots clearly show. Problems you see only in the screenshots go in "visual".
 - Findings in the "customers" area (no way to contact, no one-tap call or chat, no action button, no prices) cost the
-  owner sales directly: keep them among the fixes and say so plainly. "No contact details" is a mild one: the page
-  sells nothing, so never talk about buyers or sales for it. For sites that clearly sell nothing
-  (encyclopedias, docs, personal blogs) you may skip the price finding.
+  owner sales directly: say so plainly. "No contact details" is a mild one: the page sells nothing, so never talk
+  about buyers or sales for it.
 - Copy phone numbers, links and prices from the findings exactly: never change the country code or the currency.
 - "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
   line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
@@ -492,14 +508,17 @@ Rules:
 
 def _compact_facts(data: dict, analysis: dict) -> dict:
     d = data.get("desktop") or {}
+    top = top_findings(analysis["issues"])
     return {
         "site": data.get("finalUrl") or data.get("url"),
         "score": analysis["score"],
+        "score_band": band(analysis["score"])[1],
         "area_scores": analysis["areas"],
         "vitals": analysis["vitals"],
-        "findings_by_importance": [
-            {"title": i["title"], "detail": i["detail"], "suggested_fix": i["fix"]} for i in analysis["issues"][:6]
+        "top_findings": [
+            {"area": i["area"], "title": i["title"], "detail": i["detail"], "suggested_fix": i["fix"]} for i in top
         ],
+        "other_findings": [i["title"] for i in analysis["issues"] if i not in top][:5],
         "page_title": (data.get("seo") or {}).get("title", ""),
         "biggest_files": d.get("biggest") or [],
     }
@@ -571,7 +590,8 @@ def hedged(call: Callable[[str, float], T], timeout: float, parallel: int = 2) -
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def llm_writeup(data: dict, analysis: dict, reply_language: str, timeout: float, model: str) -> dict:
+def llm_writeup(data: dict, analysis: dict, reply_language: str, timeout: float, model: str,
+                rejected: list | None = None) -> dict:
     """Ask one model for the friendly write-up. Raises on any failure."""
     content: list[dict[str, Any]] = [{
         "type": "text",
@@ -597,22 +617,58 @@ def llm_writeup(data: dict, analysis: dict, reply_language: str, timeout: float,
     fixes = [f for f in (parsed.get("fixes") or []) if isinstance(f, dict) and f.get("title")][:3]
     if not parsed.get("verdict") or not fixes:
         raise RuntimeError("LLM returned an incomplete write-up")
-    return {
+    result = {
         "verdict": str(parsed["verdict"]).strip(),
         "fixes": [{k: str(f.get(k, "")).strip() for k in ("title", "why", "how")} for f in fixes],
         "visual": str(parsed.get("visual") or "").strip(),
         "model": model,
         "llm_ms": int((time.perf_counter() - started) * 1000),
     }
+    if verdict_contradicts(result["verdict"], analysis):
+        if rejected is not None:
+            rejected.append(result)  # kept, minus the false praise, in case no other model answers
+        raise RuntimeError("LLM verdict contradicts the findings")  # another model's answer is used
+    return result
+
+
+_PRAISE_SPEED = re.compile(r"\b(fast|quick|quickly|speedy|rapid)|быстр|жылдам", re.IGNORECASE)
+_PRAISE_SITE = re.compile(r"\b(great|excellent|healthy|perfect)\b|отличн|прекрасн|здоров|тамаша", re.IGNORECASE)
+
+
+def verdict_contradicts(verdict: str, analysis: dict) -> bool:
+    """A verdict that praises what the measurements fault ("loads quickly" on a slow site,
+    "great" at 63/100) would undo the report: such a write-up is not used."""
+    top = top_findings(analysis["issues"])
+    if any(i["area"] == "speed" for i in top) and _PRAISE_SPEED.search(verdict.split(",")[0]):
+        return True
+    return analysis["score"] < 90 and bool(_PRAISE_SITE.search(verdict))
+
+
+_BUT = re.compile(r",?\s+(?:but|however|yet|но|однако|бірақ|алайда)\s+", re.IGNORECASE)
+
+
+def drop_false_praise(verdict: str) -> str:
+    """'Your site loads quickly, but X' -> 'X'; '' when there is no such split."""
+    parts = _BUT.split(verdict, maxsplit=1)
+    if len(parts) < 2 or len(parts[1]) < 20:
+        return ""
+    rest = parts[1].strip()
+    return rest[0].upper() + rest[1:]
 
 
 def write_report(data: dict, analysis: dict, reply_language: str, timeout: float) -> dict:
+    rejected: list[dict] = []
     if timeout >= 1.0:
         try:
             return hedged(
-                lambda model, left: llm_writeup(data, analysis, reply_language, left, model), timeout, parallel=3
+                lambda model, left: llm_writeup(data, analysis, reply_language, left, model, rejected),
+                timeout, parallel=3,
             )
         except Exception as exc:  # noqa: BLE001 - any model failure falls back to rules
+            for w in rejected:
+                verdict = drop_false_praise(w["verdict"])
+                if verdict and not verdict_contradicts(verdict, analysis):
+                    return {**w, "verdict": verdict}
             LOGGER.warning("LLM write-up failed, using rules: %s: %s", type(exc).__name__, str(exc)[:200])
     return fallback_writeup(analysis)
 

@@ -43,6 +43,10 @@ button.ghost{background:#eef3fe;color:var(--accent)}
 .actions a{font-size:14px;font-weight:600}
 .actions .hint{flex-basis:100%;margin:0}
 .cmp{border-left:4px solid var(--good)}
+.rate{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.rate h2{margin:0 8px 0 0;font-size:17px}
+.rate textarea{flex-basis:100%;font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #c9cfdb;min-height:70px}
+.rate .meta{flex-basis:100%;margin:0}
 .cmp .delta{font-size:24px;font-weight:700}
 .cmp ul{margin:6px 0 10px;padding-left:20px}
 .areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 22px;margin-top:8px}
@@ -113,7 +117,9 @@ const UI = {
        offline: "Could not reach Site Doctor, please try again.", sample: "Sample report: a real check of bluebottlecoffee.com",
        shared: "Report", notFound: "This report does not exist or has expired. Check the site again below.",
        copy: "Copy link", copied: "Copied ✓", recheck: "Re-check now", shareHint: "Send this page to whoever builds your site. Fix, then re-check to see what changed.",
-       cmpTitle: "Before → after", since: d => `since the check on ${d}`, fixed: "Fixed", news: "New", still: n => `Still to fix: ${n}`, same: "No change in findings."},
+       cmpTitle: "Before → after", since: d => `since the check on ${d}`, fixed: "Fixed", news: "New", still: n => `Still to fix: ${n}`, same: "No change in findings.",
+       rateQ: "Was this report useful?", up: "👍 Yes", down: "👎 Not really", noteUp: "What would make it more useful? (optional)",
+       noteDown: "What was wrong or missing? (optional)", send: "Send", thanks: "Thank you! We read every note."},
   ru: {lead: "Пришлите ссылку на любой сайт. Примерно за 15 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
        try: "Проверить сайт (без регистрации)", check: "Проверить",
        hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
@@ -122,7 +128,9 @@ const UI = {
        offline: "Не удалось связаться с Site Doctor, попробуйте ещё раз.", sample: "Пример отчёта: настоящая проверка bluebottlecoffee.com",
        shared: "Отчёт", notFound: "Такого отчёта нет или срок его хранения истёк. Проверьте сайт заново ниже.",
        copy: "Скопировать ссылку", copied: "Скопировано ✓", recheck: "Перепроверить", shareHint: "Отправьте эту страницу тому, кто делает ваш сайт. Исправьте и перепроверьте, чтобы увидеть, что изменилось.",
-       cmpTitle: "Было → стало", since: d => `с проверки ${d}`, fixed: "Исправлено", news: "Новое", still: n => `Осталось исправить: ${n}`, same: "Находки не изменились."},
+       cmpTitle: "Было → стало", since: d => `с проверки ${d}`, fixed: "Исправлено", news: "Новое", still: n => `Осталось исправить: ${n}`, same: "Находки не изменились.",
+       rateQ: "Отчёт был полезен?", up: "👍 Да", down: "👎 Не очень", noteUp: "Что сделало бы его полезнее? (необязательно)",
+       noteDown: "Что было не так или чего не хватило? (необязательно)", send: "Отправить", thanks: "Спасибо! Мы читаем каждый отзыв."},
   kk: {lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 15 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
        try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
        hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
@@ -131,7 +139,9 @@ const UI = {
        offline: "Site Doctor-ға қосылу мүмкін болмады, қайта көріңіз.", sample: "Үлгі есеп: bluebottlecoffee.com сайтының нақты тексерісі",
        shared: "Есеп", notFound: "Мұндай есеп жоқ немесе сақталу мерзімі өтіп кеткен. Сайтты төменде қайта тексеріңіз.",
        copy: "Сілтемені көшіру", copied: "Көшірілді ✓", recheck: "Қайта тексеру", shareHint: "Бұл бетті сайтыңызды жасайтын адамға жіберіңіз. Түзетіп, не өзгергенін көру үшін қайта тексеріңіз.",
-       cmpTitle: "Бұрын → қазір", since: d => `${d} тексеруден бері`, fixed: "Түзетілді", news: "Жаңа", still: n => `Әлі түзету керек: ${n}`, same: "Табылғандар өзгерген жоқ."},
+       cmpTitle: "Бұрын → қазір", since: d => `${d} тексеруден бері`, fixed: "Түзетілді", news: "Жаңа", still: n => `Әлі түзету керек: ${n}`, same: "Табылғандар өзгерген жоқ.",
+       rateQ: "Есеп пайдалы болды ма?", up: "👍 Иә", down: "👎 Онша емес", noteUp: "Оны не пайдалырақ етер еді? (міндетті емес)",
+       noteDown: "Не дұрыс болмады немесе не жетпеді? (міндетті емес)", send: "Жіберу", thanks: "Рақмет! Әр пікірді оқимыз."},
 };
 // Report labels follow the report's own language.
 const LABELS = {
@@ -239,6 +249,32 @@ function actions(r) {
     $("p", {class: "hint"}, T.shareHint));
 }
 
+// 👍/👎 for a saved report, then an optional note. One rating per report in this browser.
+function rateCard(r) {
+  if (!r.id) return "";
+  const key = `sd_vote:${r.id}`;
+  const box = $("section", {class: "card rate"});
+  const post = body => fetch("/api/feedback", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({id: r.id, ...body})}).then(res => res.ok).catch(() => false);
+  const done = () => box.replaceChildren($("p", {class: "meta"}, T.thanks));
+  let voted = ""; try { voted = localStorage.getItem(key) || ""; } catch {}
+  if (voted) { done(); return box; }
+  const vote = async kind => {
+    if (!(await post({vote: kind}))) return;
+    try { localStorage.setItem(key, kind); } catch {}
+    const note = $("textarea", {maxlength: "500", placeholder: kind === "up" ? T.noteUp : T.noteDown, "aria-label": kind === "up" ? T.noteUp : T.noteDown});
+    const send = $("button", {type: "button", onclick: async () => {
+      if (note.value.trim()) { send.disabled = true; await post({vote: kind, note: note.value.trim()}); }
+      done(); }}, T.send);
+    box.replaceChildren($("h2", {}, T.rateQ), $("span", {class: "meta"}, kind === "up" ? T.up : T.down), note, send);
+    note.focus();
+  };
+  box.append($("h2", {}, T.rateQ),
+    $("button", {type: "button", class: "ghost", onclick: () => vote("up")}, T.up),
+    $("button", {type: "button", class: "ghost", onclick: () => vote("down")}, T.down));
+  return box;
+}
+
 function render(r, heading) {
   const box = document.getElementById("report");
   box.replaceChildren();
@@ -280,7 +316,7 @@ function render(r, heading) {
         $("h3", {}, rich(x.title), " ", $("span", {class: "pen"}, `(${L.areas[x.area] || x.area}, −${x.penalty})`)),
         $("p", {}, rich(x.detail)), $("p", {class: "how"}, "↳ ", rich(x.fix))))),
     $("p", {class: "meta", style: "margin-top:12px"}, `${L.browser}: ${r.engine || "?"} · ${L.writeup}: ${r.model || "rules"}`));
-  box.append(main, ...(r.compare ? [compareCard(r.compare, r.score)] : []), fixes, pics, all);
+  box.append(main, ...(r.compare ? [compareCard(r.compare, r.score)] : []), fixes, rateCard(r), pics, all);
 }
 
 const form = document.getElementById("form"), go = document.getElementById("go"), status = document.getElementById("status");
@@ -326,6 +362,8 @@ if (shared) {
     .then(r => {
       // A shared report opens in its own language (a Kazakh report stays Kazakh for whoever opens it).
       const k = langKey(r.language); langSel.value = k; setUi(k);
+      // Whoever opens a shared link came for the report: show it first, the check form after it.
+      document.querySelector(".lead").before(document.getElementById("report"));
       render(r, T.shared); remember(r); document.getElementById("url").value = r.host || "";
     })
     .catch(() => { status.className = "status err"; status.textContent = T.notFound; });

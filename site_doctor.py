@@ -82,7 +82,7 @@ LABELS = {
         "share": "🔗 [Your report as a page]({url}): send it to whoever builds your site, re-check it after the fixes",
         "checked_luxor": "Checked live in Chrome on a Luxor cloud VM · desktop + phone-sized screen (390 px)",
         "checked_local": "Checked live in Chrome · desktop + phone-sized screen (390 px)",
-        "footer": "Reply **details** for every finding, ask me anything about it, or send another link.",
+        "footer": "Reply **details** for every finding, ask me anything about it, or send another link. Was this useful? Reply 👍 or 👎.",
         "bands": {"healthy": "healthy", "needs work": "needs work", "struggling": "struggling", "critical": "critical"},
         "details_title": "All findings", "no_issues": "No problems found — nice work!",
         "fix_label": "Fix",
@@ -104,7 +104,7 @@ LABELS = {
         "share": "🔗 [Отчёт отдельной страницей]({url}): отправьте тому, кто делает ваш сайт, и перепроверьте после исправлений",
         "checked_luxor": "Проверено вживую в Chrome в облачной VM Luxor · компьютер + экран телефона (390 px)",
         "checked_local": "Проверено вживую в Chrome · компьютер + экран телефона (390 px)",
-        "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку.",
+        "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку. Отчёт был полезен? Ответьте 👍 или 👎.",
         "bands": {"healthy": "всё хорошо", "needs work": "есть что улучшить", "struggling": "много проблем", "critical": "критично"},
         "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
         "fix_label": "Как исправить",
@@ -391,6 +391,21 @@ def render_unreachable(data: dict, url: str, language: str) -> str:
 
 # ---------------------------------------------------------------- the specialist
 
+# A rating of the last report: a bare thumbs up/down (any skin tone) or +/-.
+_VOTE_RE = re.compile(r"^\s*(👍|👎|\+1?|-1?)[\U0001F3FB-\U0001F3FF\uFE0F]*\s*$")
+FEEDBACK_REPLY = {
+    "en": {"up": "Thanks! 🙏 What would make the report more useful? Write it in a line: I read every note.",
+           "down": "Thanks for being honest. 🙏 What was wrong or missing? Write it in a line and I will fix it.",
+           "note": "Noted, thank you! ✍️ Send another link any time.",
+           "none": "I have no saved report to rate yet: send me a website link first."},
+    "ru": {"up": "Спасибо! 🙏 Что сделало бы отчёт полезнее? Напишите в одну строку: я читаю каждый отзыв.",
+           "down": "Спасибо за честность. 🙏 Что было не так или чего не хватило? Напишите в одну строку, и я исправлю.",
+           "note": "Записал, спасибо! ✍️ Присылайте новую ссылку в любое время.",
+           "none": "Пока нечего оценивать: сначала пришлите ссылку на сайт."},
+}
+NOTE_WINDOW_S = 600
+
+
 DETAIL_WORDS = {"details", "detail", "more", "all", "full", "подробнее", "подробно", "детали", "все", "толығырақ"}
 _MAX_MEMORY = 256
 
@@ -527,8 +542,9 @@ class SiteDoctor:
                     data.get("cpus") or "", (data.get("links") or {}).get("checked"))
 
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
-        self._remember(sender, {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
-                                "writeup": writeup, "language": language, "ts": time.time()})
+        record = {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
+                  "writeup": writeup, "language": language, "ts": time.time()}
+        self._remember(sender, record)
         emoji, word = band(analysis["score"])
         report = {
             **base,
@@ -550,14 +566,48 @@ class SiteDoctor:
             "seconds": round(seconds, 1),
         }
         share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id)
+        record["id"] = report.get("id")
         text = render_report(data, analysis, writeup, language, seconds,
                              compare=report.get("compare"), share_url=share_url)
         return {"text": text, "model": writeup.get("model", "rules"), "status": "completed",
                 "engine": engine, "score": analysis["score"], "report": report}
 
+    def _feedback(self, user_text: str, sender: str, last: dict | None, language: str) -> dict | None:
+        """A 👍/👎 for the last report, or the note that follows it. None: not feedback."""
+        vote = _VOTE_RE.match(user_text or "")
+        # A bare 👍 has no language: answer in the language of the report it rates.
+        lk = _labels_key(last["language"] if vote and last else language)
+        if vote:
+            if not last or not last.get("id"):
+                return {"text": FEEDBACK_REPLY[lk]["none"], "model": "rules", "status": "help"}
+            kind = "up" if vote.group(1) in ("👍", "+", "+1") else "down"
+            try:
+                reports_store.add_feedback(last["id"], kind, who=reports_store.owner_key(sender))
+            except OSError as exc:
+                LOGGER.warning("Feedback not saved: %s", exc)
+            LOGGER.info("Feedback %s for %s (%s)", kind, urlparse(last["url"]).hostname, last["id"])
+            last["vote"], last["vote_ts"] = kind, time.time()
+            return {"text": FEEDBACK_REPLY[lk][kind], "model": "rules", "status": "completed"}
+        # The line right after a vote is the note, unless it is a question for the doctor.
+        if (last and last.get("vote") and time.time() - last.get("vote_ts", 0) < NOTE_WINDOW_S
+                and "?" not in user_text and not (set(re.findall(r"[\w]+", user_text.lower())) & DETAIL_WORDS)):
+            kind = last.pop("vote")
+            try:
+                reports_store.add_feedback(last["id"], kind, user_text, who=reports_store.owner_key(sender))
+            except OSError as exc:
+                LOGGER.warning("Feedback note not saved: %s", exc)
+            LOGGER.info("Feedback note (%s) for %s: %s", kind, urlparse(last["url"]).hostname, user_text[:200])
+            return {"text": FEEDBACK_REPLY[lk]["note"], "model": "rules", "status": "completed"}
+        if last:
+            last.pop("vote", None)
+        return None
+
     async def answer(self, user_text: str, sender: str, history: list[dict] | None) -> dict:
         language = detect_language(user_text)
         last = self.last_report(sender)
+        rated = self._feedback(user_text, sender, last, language)
+        if rated:
+            return rated
         words = set(re.findall(r"[\w]+", user_text.lower()))
         if last and words & DETAIL_WORDS and len(words) <= 4:
             details = render_details(last)

@@ -5,6 +5,8 @@ Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for
     GET  /api/check?url=yourshop.com&lang=en[&prev=<id>] -> full report as JSON (with its id and page link;
                                         compared with the previous report of the same site)
     POST /api/check  {"url": "...", "lang": "en|ru|kk", "prev": "<id>"}
+    POST /api/feedback {"id": "<report id>", "vote": "up|down", "note": "..."} -> rate a report
+    GET  /api/feedback/stats -> how many 👍 / 👎 reports got (counts only)
     GET  /api/report/<id>               -> a saved report as JSON
     GET  /report/<id>                   -> the saved report as a page (to share and re-check)
     GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
@@ -244,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
             models = candidate_models()
             return self._json(200, {"ok": True, "service": "site-doctor", "browser": DOCTOR.engine_status(),
                                     "model": models[0] if models else "rules"})
+        if path == "/api/feedback/stats":
+            return self._json(200, reports_store.feedback_stats())
         if path == "/api/check":
             q = parse_qs(parsed.query)
             return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0], q.get("prev", [""])[0])
@@ -275,7 +279,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(404, {"status": "error", "error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802
-        if urlparse(self.path).path != "/api/check":
+        path = urlparse(self.path).path
+        if path not in ("/api/check", "/api/feedback"):
             return self._json(404, {"status": "error", "error": "not_found"})
         try:
             length = min(int(self.headers.get("Content-Length", "0") or 0), 4096)
@@ -284,7 +289,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"status": "error", "error": "bad_json"})
         if not isinstance(body, dict):
             return self._json(400, {"status": "error", "error": "bad_json"})
+        if path == "/api/feedback":
+            return self._feedback(str(body.get("id", "")), str(body.get("vote", "")), str(body.get("note", "")))
         return self._check(str(body.get("url", "")), str(body.get("lang", "en")), str(body.get("prev", "")))
+
+    def _feedback(self, report_id: str, vote: str, note: str) -> None:
+        client = _client_key(self)
+        if _rate_limited(f"feedback:{client}"):
+            return self._json(429, {"status": "error", "error": "rate_limited"})
+        try:
+            line = reports_store.add_feedback(report_id[:20], vote, note[:500], who=reports_store.owner_key(f"web:{client}"))
+        except OSError as exc:
+            LOGGER.warning("Feedback not saved: %s", exc)
+            return self._json(500, {"status": "error", "error": "internal"})
+        if not line:
+            return self._json(400, {"status": "error", "error": "bad_feedback"})
+        LOGGER.info("Feedback %s for %s (%s)%s", line["vote"], line["host"], report_id,
+                    f": {line['note'][:200]}" if line["note"] else "")
+        return self._json(200, {"status": "ok"})
 
     def _check(self, url_text: str, lang: str, prev: str = "") -> None:
         client = _client_key(self)

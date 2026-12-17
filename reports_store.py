@@ -7,6 +7,7 @@ findings that are gone (fixed) and the ones that are new.
 
 Files live in $SD_DATA_DIR/reports (a persistent disk on the host), one JSON per report,
 plus a small index: who (a hash of the chat sender or web visitor) last checked which site.
+Ratings of reports (👍/👎 and an optional note) go to feedback.jsonl, one line each.
 No raw addresses, IPs or names are stored.
 """
 
@@ -101,6 +102,44 @@ def compare(previous: dict, current: dict) -> dict | None:
         "new": [after[k]["title"] for k in after if k not in before],
         "still": len([k for k in after if k in before]),
     }
+
+
+VOTES = ("up", "down")
+
+
+def add_feedback(report_id: str, vote: str, note: str = "", who: str = "") -> dict | None:
+    """Record a rating of a saved report. Returns the stored line, or None for an unknown
+    report or vote. A later rating by the same person replaces the earlier one in the stats."""
+    report = load(report_id)
+    if not report or vote not in VOTES:
+        return None
+    line = {"at": int(time.time()), "id": report_id, "host": report.get("host", ""),
+            "score": report.get("score"), "vote": vote, "note": " ".join(str(note or "").split())[:500],
+            "who": who}
+    with _lock:
+        data_dir().mkdir(parents=True, exist_ok=True)
+        with open(data_dir() / "feedback.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    return line
+
+
+def feedback_stats() -> dict:
+    """Counts only (no notes): the latest rating per person and report."""
+    latest: dict[str, dict] = {}
+    try:
+        with open(data_dir() / "feedback.jsonl", encoding="utf-8") as f:
+            for raw in f:
+                try:
+                    line = json.loads(raw)
+                except ValueError:
+                    continue
+                latest[f"{line.get('who')}|{line.get('id')}"] = line
+    except OSError:
+        pass
+    votes = [x.get("vote") for x in latest.values()]
+    return {"up": votes.count("up"), "down": votes.count("down"),
+            "notes": sum(1 for x in latest.values() if x.get("note")),
+            "reports": len({x.get("id") for x in latest.values()})}
 
 
 def cleanup(now: float | None = None) -> int:

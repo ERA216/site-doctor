@@ -397,6 +397,37 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertEqual(third["compare"]["previous_id"], second["id"])
         self.assertEqual(third["compare"]["delta"], third["score"] - second["score"])
 
+    def test_report_feedback_web_and_chat(self) -> None:
+        """v5: a report can be rated 👍/👎 with a note, on its page and in the chat."""
+        _, first, _ = self.call("/api/check", {"url": "https://shop.example.com", "lang": "en"})
+        rid = first["id"]
+        self.assertEqual(self.call("/api/feedback", {"id": rid, "vote": "down"})[0], 200)
+        self.assertEqual(self.call("/api/feedback", {"id": rid, "vote": "down", "note": "  no  prices\nin KZT "})[0], 200)
+        self.assertEqual(self.call("/api/feedback", {"id": "AAAAAAAAAAAA", "vote": "up"})[0], 400)
+        self.assertEqual(self.call("/api/feedback", {"id": rid, "vote": "meh"})[0], 400)
+        # The same visitor's later rating replaces the earlier one; notes are never served.
+        status, stats, _ = self.call("/api/feedback/stats")
+        self.assertEqual((status, stats), (200, {"up": 0, "down": 1, "notes": 1, "reports": 1}))
+        lines = (reports_store.data_dir() / "feedback.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(json.loads(lines[-1])["note"], "no prices in KZT")
+
+        # Chat: a bare 👍 rates the sender's last report, the next line is the note,
+        # but a question after it is still answered as a question.
+        doctor = agent.DOCTOR
+        run = lambda text: asyncio.run(doctor.handle(text, sender="agent1chatuser"))  # noqa: E731
+        self.assertIn("send me a website link first", run("👍")["text"])
+        report = run("Проверь https://shop.example.com")
+        self.assertIn("Ответьте 👍 или 👎", report["text"])
+        self.assertIn("Что сделало бы отчёт полезнее", run("👍🏽")["text"])
+        self.assertIn("Записал", run("хочу видеть цены конкурентов")["text"])
+        stats = reports_store.feedback_stats()
+        self.assertEqual((stats["up"], stats["notes"]), (1, 2))
+        run("-")
+        with patch.object(site_doctor, "llm_text", return_value={"text": "Compress the images.", "model": "x"}), \
+                patch.object(site_doctor, "candidate_models", lambda: ["m"]):
+            self.assertEqual(run("how do I fix the images?")["text"], "Compress the images.")
+        self.assertEqual(reports_store.feedback_stats()["down"], 2)
+
     def test_serves_screenshots(self) -> None:
         folder = web_api.SHOTS_DIR / "r" / "0123456789abcdef"
         folder.mkdir(parents=True, exist_ok=True)
@@ -603,6 +634,28 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertIn("$19", fixes(us))
         # Only a whole part of the address counts: /blog/ or /uses/ name no country.
         self.assertIn("<country code>", fixes(shop("https://brand.com/blog/uses")))
+
+        # Top 3 by rules: a lost call outranks a third technical finding, and only then.
+        mk = lambda area, pen, title: {"area": area, "penalty": pen, "title": title, "detail": "", "fix": ""}  # noqa: E731
+        noisy = [mk("errors", 8, "js"), mk("errors", 8, "files"), mk("speed", 8, "slow"), mk("customers", 6, "call"),
+                 mk("customers", 4, "prices")]
+        self.assertEqual([i["title"] for i in report.top_findings(noisy)], ["js", "files", "call"])
+        self.assertEqual([i["title"] for i in report.top_findings(noisy[:3] + noisy[4:])], ["js", "files", "slow"])
+        self.assertEqual([f["title"] for f in report.fallback_writeup({"issues": noisy, "score": 60})["fixes"]],
+                         ["js", "files", "call"])
+
+        # A verdict that praises what the findings fault is not used.
+        slow = {"score": 63, "issues": [mk("speed", 15, "slow"), mk("customers", 7, "button")]}
+        self.assertTrue(report.verdict_contradicts("Your site loads quickly, but it lacks buttons.", slow))
+        self.assertTrue(report.verdict_contradicts("Отличный сайт, но без кнопки.", slow))
+        self.assertFalse(report.verdict_contradicts("Your site is slow to load and has no order button, so it loses orders.", slow))
+        self.assertFalse(report.verdict_contradicts("Сайт нуждается в доработке, чтобы клиенты быстрее заказывали.", slow))
+        self.assertFalse(report.verdict_contradicts("Great, fast site.", {"score": 95, "issues": []}))
+        self.assertEqual(report.drop_false_praise("Your site loads quickly, but missing buttons cost you orders."),
+                         "Missing buttons cost you orders.")
+        self.assertEqual(report.drop_false_praise("Сайт быстрый, но без кнопки заказа вы теряете клиентов."),
+                         "Без кнопки заказа вы теряете клиентов.")
+        self.assertEqual(report.drop_false_praise("Fast site."), "")
 
         # Joe's Pizza: a photo-only first screen, "ORDER NOW" lower down, page not seen to a footer.
         # It loaded and we have its phone screenshot, so the missing button is a fact, not a guess.
