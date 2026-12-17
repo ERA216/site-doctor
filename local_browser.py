@@ -15,7 +15,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from luxor_browser import BrowserUnavailable, parse_probe_output
+from luxor_browser import JSON_MARKER, BrowserUnavailable, parse_probe_output
 
 ROOT = Path(__file__).resolve().parent
 PROBE = ROOT / "vm" / "probe.mjs"
@@ -49,6 +49,18 @@ def find_chrome() -> str:
     return ""
 
 
+REAPERS: set[asyncio.Task] = set()
+
+
+async def _reap(proc: asyncio.subprocess.Process) -> None:
+    """Let a finished probe close its Chrome; kill it if that hangs."""
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=15)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+
+
 class LocalBrowser:
     engine = "local-chrome"
 
@@ -72,14 +84,30 @@ class LocalBrowser:
         proc = await asyncio.create_subprocess_exec(
             self.node, str(PROBE), url, run_id, str(int(budget_ms)),
             cwd=str(ROOT / "vm"), env=env,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            limit=32 * 1024 * 1024,  # the result line carries both screenshots (base64)
         )
+
+        async def result_line() -> str:
+            # Take the result as soon as it is printed: closing Chrome afterwards can take a
+            # while (on a cold start the whole run missed the deadline waiting for it).
+            while True:
+                raw = await proc.stdout.readline()
+                if not raw:
+                    return ""
+                line = raw.decode("utf-8", errors="replace")
+                if JSON_MARKER in line:
+                    return line
+
         try:
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=budget_ms / 1000 + 5)
+            line = await asyncio.wait_for(result_line(), timeout=budget_ms / 1000 + 5)
         except asyncio.TimeoutError as exc:
             proc.kill()
             raise BrowserUnavailable("local probe timed out") from exc
-        data = parse_probe_output(stdout.decode("utf-8", errors="replace"))
+        reaper = asyncio.get_running_loop().create_task(_reap(proc))
+        REAPERS.add(reaper)  # keep a reference until done (asyncio holds tasks only weakly)
+        reaper.add_done_callback(REAPERS.discard)
+        data = parse_probe_output(line)
         # Absolute when PUBLIC_BASE_URL is known; otherwise relative to the web API,
         # which serves ./shots and turns these into absolute links per request.
         base = self.public_url

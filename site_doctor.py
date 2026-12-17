@@ -24,12 +24,13 @@ import logging
 import os
 import re
 import socket
+import threading
 import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-from local_browser import LocalBrowser
+from local_browser import REAPERS, LocalBrowser
 from luxor_browser import BROWSER as LUXOR, BrowserUnavailable
 from report import (
     AREA_MAX,
@@ -365,9 +366,28 @@ class SiteDoctor:
         self._last: OrderedDict[str, dict] = OrderedDict()
 
     def start(self) -> None:
-        """Warm up the Luxor VM in the background (no-op in local mode)."""
+        """Warm up the browser in the background, so the first real visitor after a restart does
+        not pay for a cold disk (loading Playwright and Chrome took the first check past its
+        deadline). The warm-up visits example.com; nothing is reported or counted."""
         if self.mode in ("auto", "luxor") and os.getenv("LUXOR_API_KEY", "").strip():
             self.luxor.warm_up_in_background()
+        if self.mode != "luxor" and self.local.available and os.getenv("SD_WARMUP", "1") != "0":
+            threading.Thread(target=self._warm_local, name="browser-warmup", daemon=True).start()
+
+    def _warm_local(self) -> None:
+        started = time.perf_counter()
+
+        async def warm() -> None:
+            await self.local.probe("https://example.com", 6000)
+            # This loop closes after the warm-up: let the probe close its Chrome first.
+            loop = asyncio.get_running_loop()
+            await asyncio.gather(*[t for t in list(REAPERS) if t.get_loop() is loop], return_exceptions=True)
+
+        try:
+            asyncio.run(warm())
+            LOGGER.info("Browser warm-up done in %.1f s", time.perf_counter() - started)
+        except Exception as exc:  # noqa: BLE001 - a failed warm-up only means a slower first check
+            LOGGER.warning("Browser warm-up failed: %s", str(exc)[:160])
 
     def engine_status(self) -> str:
         if self.mode != "local" and self.luxor.ready:
