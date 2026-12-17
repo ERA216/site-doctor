@@ -106,6 +106,23 @@ LOCAL = {
     "kr": ("82", "from ₩10,000"), "br": ("55", "from R$ 49"),
 }
 LANG_COUNTRY = {"kk": "kz"}  # a page language that names one country
+REGION_ALIAS = {"gb": "uk"}  # ISO region codes that differ from the domain ending
+
+
+def _country_hint(data: dict) -> str:
+    """The country of a .com site, when the site says it: a region in the page language
+    (``en-US``) or in the first part of the address (``/us/eng``, ``/en-gb/``)."""
+    lang = ((data.get("seo") or {}).get("lang") or "").lower().replace("_", "-")
+    base, _, region = lang.partition("-")
+    candidates = [region[:2] if region else "", LANG_COUNTRY.get(base, "")]
+    path = urlparse(data.get("finalUrl") or data.get("url") or "").path.lower()
+    for part in [p for p in path.split("/") if p][:2]:
+        candidates.append(part.split("-")[-1] if len(part) == 5 and part[2] == "-" else part)
+    for c in candidates:
+        c = REGION_ALIAS.get(c, c)
+        if len(c) == 2 and c in LOCAL:
+            return c
+    return ""
 
 
 def local_formats(data: dict) -> dict:
@@ -113,8 +130,7 @@ def local_formats(data: dict) -> dict:
     host = urlparse(data.get("finalUrl") or data.get("url") or "").hostname or ""
     country = host.rsplit(".", 1)[-1].lower() if "." in host else ""
     if country not in LOCAL:
-        lang = ((data.get("seo") or {}).get("lang") or "").lower().split("-")[0]
-        country = LANG_COUNTRY.get(lang, "")
+        country = _country_hint(data)
     if country in LOCAL:
         code, price = LOCAL[country]
         return {"tel": f"tel:+{code}XXXXXXXXXX", "wa": f"https://wa.me/{code}XXXXXXXXXX", "price": price}

@@ -595,6 +595,14 @@ class UrlAndScoringTests(unittest.TestCase):
         kk = shop("https://dukken.com")
         kk["seo"]["lang"] = "kk"
         self.assertIn("tel:+7", fixes(kk))
+        # A .com that names its country: in the address (Blue Bottle: /us/eng) or the page language.
+        self.assertIn("tel:+1", fixes(shop("https://bluebottlecoffee.com/us/eng")))
+        self.assertIn("tel:+44", fixes(shop("https://brand.com/en-gb/")))
+        us = shop("https://brand.com/")
+        us["seo"]["lang"] = "en-US"
+        self.assertIn("$19", fixes(us))
+        # Only a whole part of the address counts: /blog/ or /uses/ name no country.
+        self.assertIn("<country code>", fixes(shop("https://brand.com/blog/uses")))
 
         # Sells nothing (no prices, buttons, phone, chat, forms): one mild note, no buyer talk.
         page = shop("https://example.com", actions=0, actionFirstScreen=0, textLength=150)
