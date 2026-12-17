@@ -422,6 +422,11 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertIn("Записал", run("хочу видеть цены конкурентов")["text"])
         stats = reports_store.feedback_stats()
         self.assertEqual((stats["up"], stats["notes"]), (1, 2))
+        # The score legend ("_100 = nothing wrong found…") comes with a person's first report only.
+        legend = re.compile(r"_100 [=—] ")
+        self.assertRegex(report["text"], legend)
+        self.assertNotRegex(run("https://shop.example.com")["text"], legend)
+        self.assertRegex(asyncio.run(doctor.handle("https://shop.example.com", sender="agent1newcomer"))["text"], legend)
         run("-")
         with patch.object(site_doctor, "llm_text", return_value={"text": "Compress the images.", "model": "x"}), \
                 patch.object(site_doctor, "candidate_models", lambda: ["m"]):
@@ -656,6 +661,14 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertEqual(report.drop_false_praise("Сайт быстрый, но без кнопки заказа вы теряете клиентов."),
                          "Без кнопки заказа вы теряете клиентов.")
         self.assertEqual(report.drop_false_praise("Fast site."), "")
+
+        # A café whose prices sit on its Menu page: no "No prices shown", and prices count as there.
+        cafe = shop("https://cafe.example.com", price=False, priceLinks=1)
+        a = report.analyze(cafe)
+        self.assertNotIn("No prices shown", [i["title"] for i in a["issues"]])
+        self.assertIs(a["vitals"]["customers"]["prices"], True)
+        cafe["mobile"]["biz"]["priceLinks"] = 0
+        self.assertIn("No prices shown", [i["title"] for i in report.analyze(cafe)["issues"]])
 
         # Joe's Pizza: a photo-only first screen, "ORDER NOW" lower down, page not seen to a footer.
         # It loaded and we have its phone screenshot, so the missing button is a fact, not a guess.

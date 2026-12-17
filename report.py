@@ -211,11 +211,12 @@ def analyze(data: dict) -> dict:
             issues.append(Issue("customers", 7, f"No action button on the {screen}",
                                 f"Nothing like “Order”, “Book” or “Call” is visible without scrolling{where}, so visitors don't know what to do next.",
                                 "Put one clear button (Order / Book / Call us) in the top part of the page on phones."))
-        if commercial and not biz.get("price") and sure:
+        # Prices one tap away (a Menu, Prices or Shop link) are fine: a café's home page needn't list them.
+        if commercial and not biz.get("price") and not biz.get("priceLinks") and sure:
             example = f" (“{fmt['price']}”)" if fmt["price"] else ""
             issues.append(Issue("customers", 4, "No prices shown",
-                                "If you sell something, visitors leave to compare prices elsewhere when they can't see yours.",
-                                f"Show a price or a starting price{example} for your main offers."))
+                                "No prices on this page and no link to a menu, price list or shop: visitors who can't see your prices leave to compare elsewhere.",
+                                f"Show a price or a starting price{example} for your main offers, or link to your menu or price list near the top."))
 
     # ---- Speed ----
     lcp, kind = main_content(data)
@@ -400,7 +401,7 @@ def analyze(data: dict) -> dict:
             "chat": bool(biz.get("chat")) or (None if not biz.get("complete", True) else False),
             "action_first_screen": bool(biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) or (
                 False if first_screen_drawn(data, biz) else None),
-            "prices": bool(biz.get("price")) or (None if not biz.get("complete", True) else False),
+            "prices": bool(biz.get("price") or biz.get("priceLinks")) or (None if not biz.get("complete", True) else False),
         } if biz else None,
     }
     return {"score": score, "areas": areas, "issues": [asdict(i) for i in issues], "vitals": vitals}

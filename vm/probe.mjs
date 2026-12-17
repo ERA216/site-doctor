@@ -246,6 +246,10 @@ const BIZ_EVAL = (screenH) => {
   const text = (document.body ? document.body.innerText : "").slice(0, 30000);
   // (?![a-zа-я]) instead of \b: JavaScript's \b does not see Cyrillic letters as word characters.
   const PRICE = /(\d[\d\s.,]{0,9}\d|\d)\s?(₸|тг|тенге|руб|₽|\$|€|£|сом|сум|usd|eur|kzt|rub)(?![a-zа-яё])|(\$|€|£|₸|₽)\s?\d/i;
+  // Cafés and shops put prices on a menu, price list or shop page: one tap away is fine.
+  const PRICE_PAGE = /\b(menus?|prices?|pricing|price list|rates|tariffs?|shop|store|catalog(ue)?|products|order online)\b|меню|цен[аыуе]|прайс|тариф|каталог|магазин|баға|мәзір/i;
+  const PRICE_HREF = /\/(menus?|prices?|pricing|shop|store|catalog|products|collections)(\/|$|\?|#|\.)/i;
+  const priceLinks = links.filter((a) => PRICE_PAGE.test((a.textContent || "").trim().slice(0, 40)) || PRICE_HREF.test(href(a)));
   const pick = (els) => els.slice(0, 2).map((el) => String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 30));
   // Anti-bot pages often answer HTTP 200 ("Forbidden … if you are not a bot"): flag them so the
   // site is not scored on a page real visitors never see.
@@ -271,7 +275,7 @@ const BIZ_EVAL = (screenH) => {
     contactLinks: contactLinks.length, leadForms: leadForms.length,
     actions: actionEls.length, actionFirstScreen: actionFirst.length, actionSample: pick(actionFirst.length ? actionFirst : actionEls),
     oneTapFirstScreen: oneTapFirst, price: PRICE.test(text), screenHeight: H, textLength: text.trim().length, links: links.length, botWall, phoneText, complete, footer, searchFirstScreen: searchFirst, scrollH: document.documentElement.scrollHeight,
-    ready: document.readyState === "complete",
+    ready: document.readyState === "complete", priceLinks: priceLinks.length,
   };
 };
 
@@ -482,7 +486,7 @@ async function contactsBelowFold(mp) {
     await mp.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await mp.waitForTimeout(Math.max(0, Math.min(300, remaining() - 900)));
     const low = await mp.evaluate(BIZ_EVAL, 844);
-    for (const k of ["tel", "chat", "mailto", "contactLinks", "leadForms", "actions", "textLength", "links"]) top[k] = Math.max(top[k] || 0, low[k] || 0);
+    for (const k of ["tel", "chat", "mailto", "contactLinks", "leadForms", "actions", "textLength", "links", "priceLinks"]) top[k] = Math.max(top[k] || 0, low[k] || 0);
     for (const k of ["chatWidget", "price", "phoneText", "complete", "footer"]) top[k] = !!(top[k] || low[k]);
     // Scrolled to the bottom of a fully loaded page: we have seen all of it, footer or not
     // (a pizzeria whose page is one photo and a hidden menu has no contacts anywhere).

@@ -286,7 +286,7 @@ def _compare_line(cmp: dict, score: int, L: dict) -> str:
 
 
 def render_report(data: dict, analysis: dict, writeup: dict, language: str, seconds: float,
-                  compare: dict | None = None, share_url: str = "") -> str:
+                  compare: dict | None = None, share_url: str = "", explain_score: bool = True) -> str:
     # The rule-based fallback text is English, so keep the whole reply in one language then.
     L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
     emoji, word = band(analysis["score"])
@@ -300,8 +300,8 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         f"**{L['score']}: {analysis['score']}/100** {emoji} {L['bands'][word]}",
         "",
         *([_compare_line(compare, analysis["score"], L), ""] if compare else []),
-        f"_{L['score_note']}_",
-        "",
+        # What the score means, once per person: repeated in every reply it only pushed the fixes down.
+        *([f"_{L['score_note']}_", ""] if explain_score else []),
         f"_{checked} · {seconds:.1f} s_",
         "",
         writeup["verdict"],
@@ -541,6 +541,7 @@ class SiteDoctor:
                     data.get("timing") or "", (data.get("mobile") or {}).get("hops") or "",
                     data.get("cpus") or "", (data.get("links") or {}).get("checked"))
 
+        first_report = self.last_report(sender) is None
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
         record = {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
                   "writeup": writeup, "language": language, "ts": time.time()}
@@ -568,7 +569,7 @@ class SiteDoctor:
         share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id)
         record["id"] = report.get("id")
         text = render_report(data, analysis, writeup, language, seconds,
-                             compare=report.get("compare"), share_url=share_url)
+                             compare=report.get("compare"), share_url=share_url, explain_score=first_report)
         return {"text": text, "model": writeup.get("model", "rules"), "status": "completed",
                 "engine": engine, "score": analysis["score"], "report": report}
 
