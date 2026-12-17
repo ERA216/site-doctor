@@ -1,0 +1,150 @@
+{
+ "url": "https://olx.kz",
+ "host": "olx.kz",
+ "language": "English",
+ "checked_at": "2026-12-17T12:04:00+00:00",
+ "status": "completed",
+ "final_url": "https://www.olx.kz/",
+ "http_status": 200,
+ "score": 74,
+ "band": "needs work",
+ "band_emoji": "🟡",
+ "areas": {
+  "customers": {
+   "score": 25,
+   "max": 25
+  },
+  "speed": {
+   "score": 13,
+   "max": 28
+  },
+  "mobile": {
+   "score": 17,
+   "max": 20
+  },
+  "errors": {
+   "score": 11,
+   "max": 15
+  },
+  "basics": {
+   "score": 3,
+   "max": 7
+  },
+  "security": {
+   "score": 5,
+   "max": 5
+  }
+ },
+ "vitals": {
+  "main_content_s": 1.4,
+  "main_content_phone_s": 3.4,
+  "main_content_kind": "lcp",
+  "weight_mb": 4.2,
+  "requests": 227,
+  "weight_complete": true,
+  "mobile_fits": true,
+  "js_errors": 1,
+  "failed_files": 1,
+  "broken_links": 0,
+  "links_checked": 30,
+  "https": true,
+  "customers": {
+   "call": null,
+   "chat": null,
+   "action_first_screen": true,
+   "prices": true
+  }
+ },
+ "verdict": "Your website is quite heavy, which makes it feel slow on mobile devices and may cause visitors to leave before it loads.",
+ "fixes": [
+  {
+   "title": "Speed up mobile loading",
+   "why": "The main content takes about 3.4 s to appear on a phone, which is slower than the recommended 2.5 s.",
+   "how": "Defer non-critical JavaScript and prioritize loading the visible parts of the page first."
+  },
+  {
+   "title": "Reduce page weight",
+   "why": "The 4.2 MB page size wastes mobile data and slows down the experience for your visitors.",
+   "how": "Compress images, lazy-load content below the fold, and remove unused scripts."
+  },
+  {
+   "title": "Improve mobile tap targets",
+   "why": "Small buttons are hard to click on phones, which can frustrate users and lead to lost sales.",
+   "how": "Increase the size of all interactive buttons and links to at least 44x44 pixels with adequate spacing."
+  }
+ ],
+ "visual": "The mobile view is cluttered with a large 'Open in App' banner, and many navigation icons are small and difficult to tap accurately.",
+ "issues": [
+  {
+   "area": "speed",
+   "penalty": 8,
+   "title": "Main content appears after ~3.4 s on a phone",
+   "detail": "From our data centre on a fast line it took 1.4 s (the main content appeared). A phone on 4G (9 Mbit/s, +100 ms per round trip) must also download 874 KB from 3 servers first, so expect about 3.4 s, longer on older phones (good is under 2.5 s). The heaviest file is www.olx.kz/…/80875.a3c5133e3.chunk.js (506 KB).",
+   "fix": "Cut render-blocking scripts and styles above the fold; defer non-critical JavaScript."
+  },
+  {
+   "area": "speed",
+   "penalty": 4,
+   "title": "Heavy page: 4.2 MB",
+   "detail": "Opening this page downloads 4.2 MB. On 4G that takes about 4 s to finish loading (the main content can show earlier) and it eats visitors' mobile data. Biggest: www.olx.kz/…/80875.a3c5133e3.chunk.js (506 KB), www.olx.kz/…/58539.96ec4f3d8.chunk.js (283 KB).",
+   "fix": "Compress images, lazy-load anything below the fold and drop unused scripts."
+  },
+  {
+   "area": "speed",
+   "penalty": 3,
+   "title": "227 network requests",
+   "detail": "Every request adds delay, especially on mobile networks.",
+   "fix": "Bundle scripts, remove unused trackers and plugins."
+  },
+  {
+   "area": "mobile",
+   "penalty": 3,
+   "title": "14 buttons/links too small to tap",
+   "detail": "Tap targets under 24 px are easy to miss with a finger.",
+   "fix": "Make buttons and links at least 44×44 px with spacing between them."
+  },
+  {
+   "area": "errors",
+   "penalty": 2,
+   "title": "1 JavaScript error",
+   "detail": "First error: “Loading media from 'data:…”. Broken scripts can silently break forms, carts and menus.",
+   "fix": "Open the browser console on the page and fix the listed errors."
+  },
+  {
+   "area": "errors",
+   "penalty": 2,
+   "title": "1 file failed to load",
+   "detail": "For example frankfurt.apollo.olxcdn.com/…/image (HTTP 404).",
+   "fix": "Remove or fix references to missing images, scripts and fonts."
+  },
+  {
+   "area": "basics",
+   "penalty": 2,
+   "title": "No main heading (H1)",
+   "detail": "Search engines and screen readers can't tell what the page is about.",
+   "fix": "Wrap the main headline in a single `<h1>`."
+  },
+  {
+   "area": "basics",
+   "penalty": 1,
+   "title": "No preview image for social shares",
+   "detail": "Links shared in Telegram/WhatsApp/Facebook show no picture.",
+   "fix": "Add `<meta property=\"og:image\" content=\"https://…/preview.jpg\">`."
+  },
+  {
+   "area": "basics",
+   "penalty": 1,
+   "title": "Page language not set",
+   "detail": "Translators and screen readers may guess wrong.",
+   "fix": "Add `lang=\"…\"` (for example `lang=\"ru\"`) to the html tag at the very top of the page."
+  }
+ ],
+ "shots": {
+  "desktop": "/sample/olx-desktop.jpg",
+  "mobile": "/sample/olx-mobile.jpg"
+ },
+ "engine": "local-chrome",
+ "model": "gemini-3.1-flash-lite",
+ "seconds": 10.2,
+ "sample": true
+}

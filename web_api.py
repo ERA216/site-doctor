@@ -5,8 +5,8 @@ Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for
     GET  /api/check?url=shop.kz&lang=ru -> full report as JSON
     POST /api/check  {"url": "...", "lang": "en|ru|kk"}
     GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
-    GET  /sample/<desktop|mobile>.jpg   permanent screenshots of the sample report (kaspi.kz)
-    GET  /                              -> tiny built-in tester page
+    GET  /sample/<name>.jpg|.json       the sample report (olx.kz) and its screenshots
+    GET  /                              -> public page: sample report + "check a site", no sign-in
 
 CORS is open so a page on another domain (app.shelled.ai previews) can call it.
 Checks are limited per visitor and run at most two at a time (one real Chrome each).
@@ -39,14 +39,18 @@ MAX_PARALLEL = int(os.getenv("WEB_MAX_PARALLEL", "2") or 2)
 PER_MINUTE = int(os.getenv("WEB_CHECKS_PER_MINUTE", "6") or 6)
 DEADLINE_S = 15.0
 _SHOT_RE = re.compile(r"^/r/([a-f0-9]{8,32})/(desktop|mobile)\.jpg$")
-_SAMPLE_RE = re.compile(r"^/sample/(desktop|mobile)\.jpg$")
-SAMPLE_DIR = Path(__file__).resolve().parent / "static" / "sample"
+_SAMPLE_RE = re.compile(r"^/sample/([a-z0-9-]{1,40})\.(jpg|json)$")  # no dots or slashes: no way out
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+SAMPLE_DIR = STATIC_DIR / "sample"
+_SAMPLE_TYPES = {"jpg": "image/jpeg", "json": "application/json; charset=utf-8"}
 
 _slots = threading.BoundedSemaphore(MAX_PARALLEL)
 _recent: dict[str, deque] = defaultdict(deque)
 _recent_lock = threading.Lock()
 
-TESTER_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+# The public page: a real sample report, plus "check your own site" without any sign-in.
+# The tiny page below is only a fallback if static/index.html is missing.
+FALLBACK_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Site Doctor API</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1d2433}
@@ -62,6 +66,16 @@ f.onsubmit=async e=>{e.preventDefault();s.textContent='Checking in Chrome… (~1
 const r=await fetch('/api/check?url='+encodeURIComponent(u.value));const j=await r.json();
 s.textContent=j.score!=null?('Score '+j.score+'/100 — '+j.verdict):(j.message||j.error||'');o.textContent=JSON.stringify(j,null,1)};
 </script></body></html>"""
+
+
+def _home_page() -> bytes:
+    try:
+        return (STATIC_DIR / "index.html").read_bytes()
+    except OSError:
+        return FALLBACK_PAGE.encode("utf-8")
+
+
+HOME_PAGE = _home_page()
 
 
 def _client_key(handler: BaseHTTPRequestHandler) -> str:
@@ -167,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         if path in ("/", "/index.html"):
-            return self._send(200, TESTER_PAGE.encode("utf-8"), "text/html; charset=utf-8", "public, max-age=300")
+            return self._send(200, HOME_PAGE, "text/html; charset=utf-8", "public, max-age=60")
         if path == "/api/health":
             models = candidate_models()
             return self._json(200, {"ok": True, "service": "site-doctor", "browser": DOCTOR.engine_status(),
@@ -182,9 +196,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, file.read_bytes(), "image/jpeg", "public, max-age=604800, immutable")
         match = _SAMPLE_RE.match(path)
         if match:
-            file = SAMPLE_DIR / f"{match.group(1)}.jpg"
+            file = SAMPLE_DIR / f"{match.group(1)}.{match.group(2)}"
             if file.is_file():
-                return self._send(200, file.read_bytes(), "image/jpeg", "public, max-age=86400")
+                return self._send(200, file.read_bytes(), _SAMPLE_TYPES[match.group(2)], "public, max-age=3600")
         return self._json(404, {"status": "error", "error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802

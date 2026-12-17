@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Doctor: check any website, no sign-up</title>
+<meta name="description" content="Send any website link. In about 15 seconds Site Doctor opens it in real Chrome (desktop + phone) and tells you what costs you visitors and sales, with 3 concrete fixes.">
+<meta property="og:title" content="Site Doctor: check any website in ~15 s">
+<meta property="og:description" content="Real Chrome, desktop + phone. Score, screenshots and 3 fixes. No sign-up.">
+<meta property="og:image" content="/sample/olx-mobile.jpg">
+<style>
+:root{--ink:#17202f;--muted:#5d6779;--line:#e3e7ee;--bg:#f6f7fa;--card:#fff;--accent:#1d6ef2;
+  --good:#16884a;--ok:#b7791f;--bad:#c53030}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+main{max-width:920px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:30px;line-height:1.2;margin:0 0 8px}
+h2{font-size:20px;margin:0 0 12px}
+h3{font-size:16px;margin:0 0 4px}
+p{margin:0 0 10px}
+a{color:var(--accent)}
+.lead{color:var(--muted);max-width:640px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:16px 0}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+input,select,button{font:inherit;padding:11px 13px;border-radius:10px;border:1px solid #c9cfdb;background:#fff}
+input{flex:1 1 240px;min-width:0}
+button{background:var(--accent);color:#fff;border:0;cursor:pointer;font-weight:600}
+button:disabled{opacity:.6;cursor:wait}
+.hint{color:var(--muted);font-size:14px;margin-top:8px}
+.status{margin-top:10px;font-weight:600}
+.status.err{color:var(--bad)}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px;background:#eef3fe;color:var(--accent);margin-bottom:10px}
+.top{display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+.score{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;font-size:34px;font-weight:700;
+  border:8px solid currentColor;flex:none}
+.score small{display:block;font-size:12px;font-weight:600;margin-top:-10px;color:var(--muted)}
+.good{color:var(--good)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.verdict{font-size:18px;font-weight:600;flex:1 1 300px}
+.meta{color:var(--muted);font-size:14px}
+.areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 22px;margin-top:8px}
+.area{font-size:14px}
+.area .row{display:flex;justify-content:space-between}
+.bar{height:7px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:3px}
+.bar i{display:block;height:100%;border-radius:9px}
+.vitals{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.vital{background:var(--bg);border-radius:10px;padding:10px 12px}
+.vital b{display:block;font-size:19px}
+.vital span{color:var(--muted);font-size:13px}
+.fix{border-left:4px solid var(--accent);padding:4px 0 4px 14px;margin:14px 0}
+.fix .how{color:var(--muted)}
+.shots{display:grid;grid-template-columns:2.2fr 1fr;gap:14px;align-items:start}
+.shots figure{margin:0}
+.shots img{width:100%;border:1px solid var(--line);border-radius:10px;display:block;background:#fff}
+.shots figcaption{font-size:13px;color:var(--muted);margin-top:4px}
+details{margin-top:6px}
+summary{cursor:pointer;font-weight:600}
+.issue{padding:10px 0;border-bottom:1px solid var(--line)}
+.issue:last-child{border-bottom:0}
+.issue .pen{color:var(--muted);font-size:13px;font-weight:400}
+.issue p{margin:2px 0;font-size:15px}
+.issue .how{color:var(--muted)}
+code{font:13px/1.4 ui-monospace,Consolas,monospace;background:#eef1f6;color:var(--ink);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+footer{color:var(--muted);font-size:14px;margin-top:26px}
+@media (max-width:620px){.shots{grid-template-columns:1fr}.shots figure:last-child{max-width:300px}h1{font-size:25px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>🩺 Site Doctor</h1>
+  <p class="lead">Send any website link. In about 15 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.</p>
+
+  <section class="card" aria-labelledby="try">
+    <h2 id="try">Check a website (no sign-up)</h2>
+    <form id="form">
+      <input id="url" name="url" aria-label="Website address" placeholder="yourshop.com" autocomplete="url" inputmode="url" required>
+      <select id="lang" aria-label="Report language">
+        <option value="en">English</option>
+        <option value="ru">Русский</option>
+        <option value="kk">Қазақша</option>
+      </select>
+      <button id="go" type="submit">Check</button>
+    </form>
+    <p class="hint">Public websites only. Up to 6 checks a minute. Or chat with the agent in
+      <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">ASI:One</a> (sign-in required there) and ask follow-up questions.</p>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <div id="report" aria-live="polite"></div>
+
+  <footer>
+    Site Doctor is a Fetch.ai agent (<a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">@site-doctor</a>).
+    The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.
+    JSON API: <code>GET /api/check?url=example.com&amp;lang=en</code>
+  </footer>
+</main>
+
+<script>
+const LABELS = {
+  en: {areas: {customers: "Customers", speed: "Speed", mobile: "Phone", errors: "Errors", basics: "Basics", security: "Security"},
+       yours: "Your report", locale: "en-GB", fixes: "Top 3 fixes", see: "What visitors see", desktop: "Desktop", phone: "Phone", measurements: "Measurements",
+       all: n => `All ${n} findings`, checked: "checked", in: "in", browser: "Browser", writeup: "write-up",
+       v: {phone: "main content on a 4G phone (estimate)", desktop: "main content, fast desktop connection",
+           weight: "page weight", requests: "requests", fits: "Fits", wide: "Too wide", screen: "on a phone screen",
+           errors: "JavaScript errors / failed files", of: "of", broken: "links broken", contact: "ways to call or chat",
+           call: "call", chat: "chat", unsure: "Not confirmed", unsureWhy: "call or chat buttons (page still loading)",
+           none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)"}},
+  ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
+       yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", measurements: "Измерения",
+       all: n => `Все находки (${n})`, checked: "проверено", in: "за", browser: "Браузер", writeup: "текст",
+       v: {phone: "основной контент на телефоне в 4G (оценка)", desktop: "основной контент, быстрый интернет на компьютере",
+           weight: "вес страницы", requests: "запросов", fits: "Помещается", wide: "Шире экрана", screen: "на экране телефона",
+           errors: "ошибки JavaScript / файлы не загрузились", of: "из", broken: "ссылок не работают", contact: "как позвонить или написать",
+           call: "звонок", chat: "чат", unsure: "Не подтверждено", unsureWhy: "кнопки звонка и чата (страница ещё грузилась)",
+           none: "Не найдено", yes: "Да", no: "Нет", https: "защищённое соединение (HTTPS)"}},
+};
+const labelsFor = lang => /^russian/i.test(lang || "") ? LABELS.ru : LABELS.en;
+let L = LABELS.en;
+const $ = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.className = v; else el.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null && kid !== "") el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+};
+// Texts may carry `code` spans (written for chat markdown): show them as code, safely.
+const rich = text => { const span = document.createElement("span");
+  String(text ?? "").split("`").forEach((part, i) => span.append(i % 2 ? $("code", {}, part) : part));
+  return span; };
+const tone = s => s >= 90 ? "good" : s >= 70 ? "ok" : "bad";
+const sec = v => v == null ? "–" : `${v} s`;
+
+function vitals(v) {
+  const c = v.customers || {};
+  const V = L.v;
+  const contact = [c.call && V.call, c.chat && V.chat].filter(Boolean).join(" + ");
+  const ge = v.weight_complete === false ? "≥ " : "";
+  const items = [
+    [sec(v.main_content_phone_s), V.phone],
+    [sec(v.main_content_s), V.desktop],
+    [v.weight_mb == null ? "–" : `${ge}${v.weight_mb} MB`, `${V.weight}, ${ge}${v.requests ?? "?"} ${V.requests}`],
+    [v.mobile_fits ? V.fits : V.wide, V.screen],
+    [`${v.js_errors ?? 0} / ${v.failed_files ?? 0}`, V.errors],
+    [`${v.broken_links ?? 0} ${V.of} ${v.links_checked ?? 0}`, V.broken],
+    // null = not confirmed (the page had not finished loading), false = checked and missing
+    contact ? [contact, V.contact]
+      : (c.call === null || c.chat === null) ? [V.unsure, V.unsureWhy]
+      : [V.none, V.contact],
+    [v.https ? V.yes : V.no, V.https],
+  ];
+  return $("div", {class: "vitals"}, ...items.map(([big, small]) => $("div", {class: "vital"}, $("b", {}, big), $("span", {}, small))));
+}
+
+function render(r, heading) {
+  const box = document.getElementById("report");
+  box.replaceChildren();
+  L = labelsFor(r.language);
+  if (r.status !== "completed") {
+    box.append($("section", {class: "card"}, $("h2", {}, r.host || "Result"), $("p", {}, r.message || "The check could not be completed.")));
+    return;
+  }
+  const t = tone(r.score);
+  const when = r.checked_at ? new Date(r.checked_at).toLocaleString(L.locale, {dateStyle: "medium", timeStyle: "short"}) : "";
+  const main = $("section", {class: "card"},
+    $("span", {class: "tag"}, heading || L.yours),
+    $("div", {class: "top"},
+      $("div", {class: `score ${t}`, "aria-label": `Score ${r.score} out of 100`}, $("div", {}, r.score, $("small", {}, "/ 100"))),
+      $("div", {class: "verdict"}, $("p", {}, `${r.band_emoji || ""} `, rich(r.verdict)),
+        $("p", {class: "meta"}, `${r.final_url || r.url} · ${L.checked} ${when} ${L.in} ${r.seconds} s`))),
+    $("div", {class: "areas"}, ...Object.entries(r.areas || {}).map(([k, a]) => {
+      const pct = Math.round(100 * a.score / a.max);
+      return $("div", {class: "area"},
+        $("div", {class: "row"}, $("span", {}, L.areas[k] || k), $("span", {}, `${a.score}/${a.max}`)),
+        $("div", {class: "bar"}, (() => { const i = $("i"); i.style.width = pct + "%";
+          i.style.background = `var(--${tone(pct)})`; return i; })()));
+    })));
+  const fixes = $("section", {class: "card"}, $("h2", {}, L.fixes),
+    ...(r.fixes || []).map((f, i) => $("div", {class: "fix"},
+      $("h3", {}, `${i + 1}. `, rich(f.title)), $("p", {}, rich(f.why)), $("p", {class: "how"}, "↳ ", rich(f.how)))));
+  const shots = r.shots || {};
+  const pics = $("section", {class: "card"}, $("h2", {}, L.see),
+    r.visual ? $("p", {}, rich(r.visual)) : "",
+    $("div", {class: "shots"},
+      shots.desktop ? $("figure", {}, $("img", {src: shots.desktop, alt: `Desktop screenshot of ${r.host}`, loading: "lazy"}), $("figcaption", {}, L.desktop)) : "",
+      shots.mobile ? $("figure", {}, $("img", {src: shots.mobile, alt: `Phone screenshot of ${r.host}`, loading: "lazy"}), $("figcaption", {}, L.phone)) : ""));
+  const issues = r.issues || [];
+  const all = $("section", {class: "card"}, $("h2", {}, L.measurements), vitals(r.vitals || {}),
+    $("details", {}, $("summary", {}, L.all(issues.length)),
+      ...issues.map(x => $("div", {class: "issue"},
+        $("h3", {}, rich(x.title), " ", $("span", {class: "pen"}, `(${L.areas[x.area] || x.area}, −${x.penalty})`)),
+        $("p", {}, rich(x.detail)), $("p", {class: "how"}, "↳ ", rich(x.fix))))),
+    $("p", {class: "meta", style: "margin-top:12px"}, `${L.browser}: ${r.engine || "?"} · ${L.writeup}: ${r.model || "rules"}`));
+  box.append(main, fixes, pics, all);
+}
+
+fetch("/sample/olx-report.json").then(r => r.json())
+  .then(r => render(r, "Sample report: a real check of olx.kz"))
+  .catch(() => {});
+
+const form = document.getElementById("form"), go = document.getElementById("go"), status = document.getElementById("status");
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const url = document.getElementById("url").value.trim(), lang = document.getElementById("lang").value;
+  if (!url) return;
+  go.disabled = true; status.className = "status";
+  status.textContent = "Opening the site in Chrome, desktop and phone… about 15 s";
+  try {
+    const res = await fetch(`/api/check?url=${encodeURIComponent(url)}&lang=${lang}`);
+    const r = await res.json();
+    if (res.ok) { status.textContent = ""; render(r); document.getElementById("report").scrollIntoView({behavior: "smooth"}); }
+    else { status.className = "status err"; status.textContent = r.message || "The check failed, please try again."; }
+  } catch (err) {
+    status.className = "status err"; status.textContent = "Could not reach Site Doctor, please try again.";
+  } finally { go.disabled = false; }
+});
+</script>
+</body>
+</html>

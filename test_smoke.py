@@ -369,6 +369,22 @@ class WebApiTests(_FakeBrowserAndLLM):
             self.assertEqual(resp.headers["Content-Type"], "image/jpeg")
             self.assertTrue(resp.read().startswith(b"\xff\xd8"))
         self.assertEqual(self.call("/sample/../.env")[0], 404)
+        self.assertEqual(self.call("/sample/..%2F.env.json")[0], 404)
+
+    def test_public_page_shows_a_sample_report_without_sign_in(self) -> None:
+        with urllib.request.urlopen(f"{self.base}/", timeout=10) as resp:
+            page = resp.read().decode("utf-8")
+            self.assertTrue(resp.headers["Content-Type"].startswith("text/html"))
+        self.assertIn("no sign-up", page)
+        self.assertIn("/sample/olx-report.json", page)
+        self.assertIn("/api/check?url=", page)
+        status, sample, _ = self.call("/sample/olx-report.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(sample["status"], "completed")
+        self.assertEqual(len(sample["fixes"]), 3)
+        for shot in sample["shots"].values():  # the sample's screenshots are served too
+            with urllib.request.urlopen(f"{self.base}{shot}", timeout=10) as resp:
+                self.assertTrue(resp.read().startswith(b"\xff\xd8"))
 
     def test_bad_input_and_refusals(self) -> None:
         self.assertEqual(self.call("/api/check?url=hello")[0], 400)
