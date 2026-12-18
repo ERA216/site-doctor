@@ -214,6 +214,58 @@ class SiteDoctorAgentTests(_FakeBrowserAndLLM):
         self.assertEqual(qa_messages[1]["role"], "user")
         self.assertEqual(qa_messages[2]["role"], "assistant")
 
+    def test_compare_with_a_competitor(self) -> None:
+        """v9: two links = your site against a competitor's, side by side, by the same rules."""
+        sender = "agent1qcompare01"
+        reply = self.ask("@site-doctor shop.example.com vs https://good.example.com", sender=sender)
+        self.assertEqual(sorted(self.probed), ["https://good.example.com", "https://shop.example.com"])
+        self.assertIn("### 🆚 shop.example.com vs good.example.com", reply)
+        self.assertRegex(reply, r"\*\*You: \d+/100 · good\.example\.com: \d+/100\*\* \(they lead by \d+\)")
+        self.assertIn("| | yours | good.example.com |", reply)
+        self.assertIn("| 📞 One-tap call | ❌ | ✅ |", reply)
+        self.assertRegex(reply, r"\| 🐞 JavaScript errors \| \d+ \| \*\*0\*\* \|")
+        self.assertIn("⬆️ **They do better:** speed, page weight, fewer errors", reply)
+        self.assertNotIn("You do better", reply)
+        self.assertRegex(reply, r"🎯 Your top fixes below are worth up to \*\*\+\d+\*\* points")
+        # Your own full report follows the comparison.
+        self.assertIn("---\n\n### 🩺 Site Doctor: shop.example.com", reply)
+        self.assertIn("Top 3 fixes", reply)
+
+        # Naming the site type re-tunes both from the same visit: still compared, nothing re-measured.
+        self.probed.clear()
+        retuned = self.ask("@site-doctor info", sender=sender)
+        self.assertEqual(self.probed, [])
+        self.assertIn("### 🆚 shop.example.com vs good.example.com", retuned)
+        self.assertIn("an info site", retuned)
+        self.assertNotIn("One-tap call", retuned)  # a docs site is not asked for a call button
+
+        # Questions are answered with the competitor's real numbers in the context.
+        self.ask("Why are they faster?", sender=sender)
+        context = self.mock.llm_calls[-1]["body"]["messages"][0]["content"]
+        self.assertIn('"competitor": {"site": "good.example.com"', context)
+
+        # Pages of one site are not a comparison.
+        self.probed.clear()
+        single = self.ask("check shop.example.com and shop.example.com/menu", sender="agent1qcompare02")
+        self.assertEqual(self.probed, ["https://shop.example.com"])
+        self.assertNotIn("🆚", single)
+
+        # A competitor that does not open: your report alone, and why.
+        async def _rival_down(url: str, budget_ms: int) -> dict:
+            if "good" in url:
+                return {"url": url, "ok": False, "unreachable": True, "error": "net::ERR_NAME_NOT_RESOLVED"}
+            return fake_probe(url)
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_rival_down):
+            alone = self.ask("shop.example.com good.example.com", sender="agent1qcompare03")
+        self.assertIn("Couldn't open good.example.com for the comparison (the domain does not resolve)", alone)
+        self.assertIn("### 🩺 Site Doctor: shop.example.com", alone)
+
+        # Your site ahead: the fixes widen the lead.
+        ahead = self.ask("good.example.com vs shop.example.com", sender="agent1qcompare04")
+        self.assertIn("(you lead by", ahead)
+        self.assertNotIn("They do better", ahead)
+
     def test_openai_fallback_when_nebius_unset_or_placeholder(self) -> None:
         os.environ["NEBIUS_API_KEY"] = "your-nebius-api-key"
         os.environ["NEBIUS_MODEL_ID"] = "your-active-nebius-model-id"
@@ -360,6 +412,23 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertGreater(len(body["issues"]), 3)
         self.assertTrue(body["shots"]["mobile"].startswith("https://"))
         self.assertIn("checked_at", body)
+
+    def test_compare_with_a_competitor_api(self) -> None:
+        status, body, _ = self.call("/api/check?url=shop.example.com&vs=good.example.com")
+        self.assertEqual(status, 200)
+        vs = body["versus"]
+        self.assertEqual((vs["rival"], vs["score"]), ("good.example.com", body["score"]))
+        self.assertGreater(vs["rival_score"], body["score"])
+        self.assertIn("call", vs["they_lead"])
+        self.assertEqual(vs["you_lead"], [])
+        self.assertTrue(vs["rival_shots"]["mobile"].startswith("https://"))
+        self.assertEqual(sum(vs["rival_areas"].values()), vs["rival_score"])
+        # The saved report keeps the comparison.
+        self.assertIn("versus", self.call(f"/api/report/{body['id']}")[1])
+        status, body, _ = self.call("/api/check", {"url": "shop.example.com", "vs": "https://www.shop.example.com/menu"})
+        self.assertEqual((status, body["error"]), (400, "same_site"))
+        status, body, _ = self.call("/api/check", {"url": "shop.example.com", "vs": "nothing here"})
+        self.assertEqual((status, body["error"]), (400, "bad_rival"))
 
     def test_relative_screenshots_become_absolute(self) -> None:
         async def _local(url: str, budget_ms: int) -> dict:

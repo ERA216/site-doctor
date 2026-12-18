@@ -43,6 +43,7 @@ from report import (
     llm_text,
     translate_findings,
     unreachable_reason,
+    versus,
     write_report,
 )
 
@@ -103,6 +104,30 @@ LABELS = {
         "type_auto": "detected", "type_mine": "your choice",
         "type_unknown": "🏷 Couldn't tell what kind of site this is, so the advice is general · reply **local**, **shop**, **app** or **info** to tune it",
         "retuned": "Advice re-tuned for {name}, from the same check (nothing was re-measured).",
+        "vs_title": "🆚 {mine} vs {rival}",
+        "vs_scores": "**You: {a}/100 · {rival}: {b}/100** ({gap})",
+        "vs_gap_they": "they lead by {n}", "vs_gap_you": "you lead by {n}", "vs_tie": "level",
+        "vs_yours": "yours",
+        "vs_rows": {"speed_est": "📱 Main content on a 4G phone", "speed_dc": "⚡ Main content (fast connection)",
+                    "weight_mb": "📦 Page weight", "js_errors": "🐞 JavaScript errors", "broken_links": "🔗 Broken links",
+                    "mobile_fits": "📐 Fits a phone screen", "call": "📞 One-tap call", "chat": "💬 Chat button",
+                    "action_first_screen": "👆 Action button on 1st screen", "prices": "🏷 Prices shown",
+                    "contact": "✉️ Contact details"},
+        "vs_names": {"speed_s": "speed", "weight_mb": "page weight", "js_errors": "fewer errors",
+                     "broken_links": "fewer broken links", "mobile_fits": "phone layout", "call": "one-tap call",
+                     "chat": "chat button", "action_first_screen": "action button on the 1st screen",
+                     "prices": "prices shown", "contact": "contact details"},
+        "vs_they_lead": "⬆️ **They do better:** {items}",
+        "vs_you_lead": "💪 **You do better:** {items}",
+        "vs_level": "On these checks you are level.",
+        "vs_pass": "🎯 Your top fixes below are worth up to **+{p}** points: enough to pass {rival} ({b}).",
+        "vs_chase": "🎯 Your top fixes below are worth up to **+{p}** points; {rival} is {gap} ahead, so start with fix 1.",
+        "vs_ahead": "🎯 You are ahead. The fixes below (up to +{p}) widen the lead.",
+        "vs_fair": "_Both sites were opened at the same moment in the same Chrome and scored by the same rules ({name})._",
+        "vs_fair_any": "_Both sites were opened at the same moment in the same Chrome and scored by the same rules._",
+        "vs_failed": "🆚 Couldn't open {rival} for the comparison ({why}), so here is your site on its own. Try the comparison again in a minute.",
+        "vs_why": {"dns": "the domain does not resolve", "ssl": "an SSL certificate problem", "refused": "the server refused",
+                   "timeout": "it did not load in time", "other": "it did not open", "blocked": "it blocks automated visits"},
     },
     "ru": {
         "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "vitals": "Показатели",
@@ -135,6 +160,30 @@ LABELS = {
         "type_auto": "определено автоматически", "type_mine": "ваш выбор",
         "type_unknown": "🏷 Не понял, что это за сайт, поэтому советы общие · ответьте **бизнес**, **магазин**, **сервис** или **инфо**, чтобы их уточнить",
         "retuned": "Советы пересчитаны для {name} по той же проверке (заново ничего не измеряли).",
+        "vs_title": "🆚 {mine} против {rival}",
+        "vs_scores": "**Вы: {a}/100 · {rival}: {b}/100** ({gap})",
+        "vs_gap_they": "они впереди на {n}", "vs_gap_you": "вы впереди на {n}", "vs_tie": "поровну",
+        "vs_yours": "ваш",
+        "vs_rows": {"speed_est": "📱 Основной контент на телефоне с 4G", "speed_dc": "⚡ Основной контент (быстрый интернет)",
+                    "weight_mb": "📦 Вес страницы", "js_errors": "🐞 Ошибки JavaScript", "broken_links": "🔗 Битые ссылки",
+                    "mobile_fits": "📐 Помещается в экран телефона", "call": "📞 Звонок в одно касание", "chat": "💬 Кнопка чата",
+                    "action_first_screen": "👆 Кнопка действия на 1-м экране", "prices": "🏷 Цены на сайте",
+                    "contact": "✉️ Контакты"},
+        "vs_names": {"speed_s": "скорость", "weight_mb": "вес страницы", "js_errors": "меньше ошибок",
+                     "broken_links": "меньше битых ссылок", "mobile_fits": "вид на телефоне", "call": "звонок в одно касание",
+                     "chat": "кнопка чата", "action_first_screen": "кнопка действия на 1-м экране",
+                     "prices": "цены на сайте", "contact": "контакты"},
+        "vs_they_lead": "⬆️ **У них лучше:** {items}",
+        "vs_you_lead": "💪 **У вас лучше:** {items}",
+        "vs_level": "По этим проверкам вы на равных.",
+        "vs_pass": "🎯 Исправления ниже стоят до **+{p}** баллов: этого хватит, чтобы обойти {rival} ({b}).",
+        "vs_chase": "🎯 Исправления ниже стоят до **+{p}** баллов; {rival} впереди на {gap}, начните с первого.",
+        "vs_ahead": "🎯 Вы впереди. Исправления ниже (до +{p}) увеличат отрыв.",
+        "vs_fair": "_Оба сайта открыты в одну и ту же минуту в одном Chrome и оценены по одним правилам ({name})._",
+        "vs_fair_any": "_Оба сайта открыты в одну и ту же минуту в одном Chrome и оценены по одним правилам._",
+        "vs_failed": "🆚 Не удалось открыть {rival} для сравнения ({why}), поэтому ниже только ваш сайт. Попробуйте сравнить ещё раз через минуту.",
+        "vs_why": {"dns": "домен не находится", "ssl": "проблема с SSL-сертификатом", "refused": "сервер отказал",
+                   "timeout": "не загрузился вовремя", "other": "не открылся", "blocked": "закрыт от автоматических визитов"},
     },
 }
 
@@ -145,7 +194,8 @@ HELP = {
         "In about 10 seconds I open it in Chrome (desktop + a phone-sized screen) and tell you whether visitors "
         "can **reach you or buy** (one-tap call or chat, an action button, prices) and what slows them down: "
         "**speed, mobile layout, JavaScript errors, broken links and basics** — "
-        "with a health score, screenshots and **3 concrete fixes**."
+        "with a health score, screenshots and **3 concrete fixes**.\n\n"
+        "🆚 Send **two links** (yours first, then a competitor's) to see where they beat you, side by side."
     ),
     "ru": (
         "### 🩺 Site Doctor\n\n"
@@ -153,7 +203,8 @@ HELP = {
         "Примерно за 10 секунд я открою его в Chrome (компьютер + экран телефона) и расскажу, могут ли посетители "
         "**связаться с вами или купить** (звонок или чат в одно касание, кнопка действия, цены) и что им мешает: "
         "**скорость, мобильная версия, ошибки JavaScript, битые ссылки и основы** — "
-        "с оценкой, скриншотами и **3 конкретными исправлениями**."
+        "с оценкой, скриншотами и **3 конкретными исправлениями**.\n\n"
+        "🆚 Пришлите **две ссылки** (сначала свою, потом конкурента), и я покажу рядом, в чём он вас обходит."
     ),
 }
 
@@ -207,6 +258,43 @@ def extract_url(text: str) -> str:
             raw = "https://" + raw
         return raw
     return ""
+
+
+def _site(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower().rstrip(".").removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def extract_urls(text: str, limit: int = 2) -> list[str]:
+    """The website links in the text, in order, one per site (normalised like extract_url).
+    Pages of one site (shop.com, shop.com/menu, m.shop.com) count once: two links of the same
+    site are not a comparison."""
+    text = text or ""
+    found: list[tuple[int, str]] = []
+    taken: list[tuple[int, int]] = []
+    for m in _SCHEME_URL_RE.finditer(text):
+        found.append((m.start(), m.group(0).rstrip(_TRAILING)))
+        taken.append((m.start(), m.end()))
+    for m in _URL_RE.finditer(text):
+        if any(a <= m.start() < b for a, b in taken):
+            continue
+        raw, tld = m.group(1).rstrip(_TRAILING), m.group(2).lower()
+        if not raw.lower().startswith(("http://", "https://")):
+            if tld in _NOT_TLDS:
+                continue
+            raw = "https://" + raw
+        found.append((m.start(), raw))
+    urls: list[str] = []
+    sites: list[str] = []
+    for _, url in sorted(found):
+        site = _site(url)
+        if not site or any(site == s or site.endswith("." + s) or s.endswith("." + site) for s in sites):
+            continue
+        sites.append(site)
+        urls.append(url)
+    return urls[:limit]
 
 
 def is_public_url(url: str) -> bool:
@@ -397,6 +485,56 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         lines += ["", L["share"].format(url=share_url)]
     lines += ["", f"_{L['footer']}_"]
     return protect_code("\n".join(lines))
+
+
+def _vs_value(key: str, value, estimate: bool) -> str:
+    if value is None:
+        return "—" if key in ("speed_s", "weight_mb", "js_errors", "broken_links") else "❔"
+    if isinstance(value, bool):
+        return "✅" if value else "❌"
+    if key == "speed_s":
+        return f"{'~' if estimate else ''}{value} s"
+    if key == "weight_mb":
+        return f"{value} MB"
+    return str(value)
+
+
+def render_versus(vs: dict, mine: str, fixes: list[dict], L: dict, kind_name: str = "") -> str:
+    """🆚 Your site against a competitor's: scores, the facts side by side (the better one in
+    bold), who leads where, and whether your top fixes are enough to pass them."""
+    a, b, rival = vs["score"], vs["rival_score"], vs["rival"]
+    gap = (L["vs_gap_they"].format(n=b - a) if b > a else L["vs_gap_you"].format(n=a - b) if a > b else L["vs_tie"])
+    lines = [f"### {L['vs_title'].format(mine=mine, rival=rival)}", "",
+             L["vs_scores"].format(a=a, b=b, rival=rival, gap=gap), "",
+             f"| | {L['vs_yours']} | {rival} |", "|---|---|---|"]
+    for row in vs["rows"]:
+        key = row["key"]
+        label = L["vs_rows"]["speed_est" if vs.get("speed_estimate") else "speed_dc"] if key == "speed_s" else L["vs_rows"][key]
+        mv, tv = _vs_value(key, row["mine"], vs.get("speed_estimate")), _vs_value(key, row["theirs"], vs.get("speed_estimate"))
+        if row["better"] == "mine" and not isinstance(row["mine"], bool):
+            mv = f"**{mv}**"
+        if row["better"] == "theirs" and not isinstance(row["theirs"], bool):
+            tv = f"**{tv}**"
+        lines.append(f"| {label} | {mv} | {tv} |")
+    lines.append("")
+    names = L["vs_names"]
+    if vs["they_lead"]:
+        lines += [L["vs_they_lead"].format(items=", ".join(names[k] for k in vs["they_lead"])), ""]
+    if vs["you_lead"]:
+        lines += [L["vs_you_lead"].format(items=", ".join(names[k] for k in vs["you_lead"])), ""]
+    if not vs["they_lead"] and not vs["you_lead"]:
+        lines += [L["vs_level"], ""]
+    points = sum(f.get("points") or 0 for f in fixes)
+    if points:
+        if a >= b:
+            lines.append(L["vs_ahead"].format(p=points))
+        elif a + points > b:
+            lines.append(L["vs_pass"].format(p=points, rival=rival, b=b))
+        else:
+            lines.append(L["vs_chase"].format(p=points, rival=rival, gap=b - a))
+        lines.append("")
+    lines.append(L["vs_fair"].format(name=kind_name) if kind_name else L["vs_fair_any"])
+    return "\n".join(lines)
 
 
 def render_details(last: dict, texts: list[dict] | None = None, labels: str = "en") -> str:
@@ -592,31 +730,83 @@ class SiteDoctor:
         if last and last.get("id") == previous_id and last.get("data"):
             return await self.retune(last, kind, sender, language)
 
-        # ~7 s for the browser (hard stop +2 s), ~3-4 s for the write-up, rest is margin.
-        # PROBE_BUDGET_MS raises it a little on slower hosts (sequential desktop + phone passes).
-        target_ms = _int_env("PROBE_BUDGET_MS", 7000)
-        probe_budget = int(max(4500, min(target_ms, (deadline_s - 6.5) * 1000)))
-        data = await self._probe(url, probe_budget)
-        engine = data.get("engine")
-        if not data.get("ok"):
-            reason = unreachable_reason(data)
-            LOGGER.info("Unreachable %s: %s (%s), browser %s ms %s", host, reason,
-                        (data.get("error") or "")[:160], data.get("elapsedMs"), data.get("timing") or "")
-            return {"text": render_unreachable(data, url, language), "model": "rules",
-                    "status": "unreachable", "engine": engine,
-                    "report": {**base, "status": "unreachable", "reason": reason, "engine": engine,
-                               "message": UNREACHABLE[lk][reason], "error": (data.get("error") or "")[:200]}}
-        if blocked_by_bot_protection(data):
-            text = render_blocked(data, url, language)
-            return {"text": text, "model": "rules", "status": "blocked", "engine": engine,
-                    "report": {**base, "status": "blocked", "engine": engine, "http_status": data.get("status"),
-                               "message": BLOCKED_PLAIN[lk].format(status=data.get("status") or "?")}}
+        data = await self._probe(url, self._probe_budget(deadline_s))
+        failed = self._not_measured(data, url, base, language)
+        if failed:
+            return failed
 
         # The owner's own answer to "what kind of site is it?": next to the link, or chosen before.
         kind = (kind if kind in SITE_TYPES else "") or site_type_reply(user_text) or await asyncio.to_thread(
             self._chosen_kind, sender, host)
         return await self._complete(data, url, base, language, sender, started, deadline_s, previous_id, kind,
                                     compare=not switched)
+
+    @staticmethod
+    def _probe_budget(deadline_s: float) -> int:
+        # ~7 s for the browser (hard stop +2 s), ~3-4 s for the write-up, rest is margin.
+        # PROBE_BUDGET_MS raises it a little on slower hosts (sequential desktop + phone passes).
+        target_ms = _int_env("PROBE_BUDGET_MS", 7000)
+        return int(max(4500, min(target_ms, (deadline_s - 6.5) * 1000)))
+
+    def _not_measured(self, data: dict, url: str, base: dict, language: str) -> dict | None:
+        """The answer for a site that could not be measured (down, or an anti-bot wall); None if it was."""
+        lk = _labels_key(language)
+        engine = data.get("engine")
+        if not data.get("ok"):
+            reason = unreachable_reason(data)
+            LOGGER.info("Unreachable %s: %s (%s), browser %s ms %s", base["host"], reason,
+                        (data.get("error") or "")[:160], data.get("elapsedMs"), data.get("timing") or "")
+            return {"text": render_unreachable(data, url, language), "model": "rules",
+                    "status": "unreachable", "engine": engine,
+                    "report": {**base, "status": "unreachable", "reason": reason, "engine": engine,
+                               "message": UNREACHABLE[lk][reason], "error": (data.get("error") or "")[:200]}}
+        if blocked_by_bot_protection(data):
+            return {"text": render_blocked(data, url, language), "model": "rules", "status": "blocked", "engine": engine,
+                    "report": {**base, "status": "blocked", "engine": engine, "http_status": data.get("status"),
+                               "message": BLOCKED_PLAIN[lk].format(status=data.get("status") or "?")}}
+        return None
+
+    async def compare(self, url: str, rival_url: str, user_text: str, sender: str, deadline_s: float,
+                      language: str | None = None, kind: str | None = None) -> dict:
+        """Your site against a competitor's: both open in Chrome at the same moment (so the check
+        takes no longer than one), both scored by the same rules for your kind of site. The report
+        is yours (fixes, screenshots, re-check) with the comparison on top."""
+        started = time.perf_counter()
+        language = language or detect_language(user_text)
+        lk = _labels_key(language)
+        host = urlparse(url).hostname or ""
+        rival = _site(rival_url)
+        base = {"url": url, "host": host.removeprefix("www."), "language": language,
+                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        for u in (url, rival_url):
+            h = urlparse(u).hostname or ""
+            if not is_public_url(u) or not await asyncio.to_thread(resolves_to_public, h):
+                msg = {"en": "I can only check public websites (not localhost or private network addresses).",
+                       "ru": "Я проверяю только публичные сайты (не localhost и не адреса внутренних сетей)."}
+                return {"text": msg[lk], "model": "rules", "status": "rejected",
+                        "report": {**base, "status": "rejected", "message": msg[lk]}}
+        budget = self._probe_budget(deadline_s)
+        mine, theirs = await asyncio.gather(self._probe(url, budget), self._probe(rival_url, budget),
+                                            return_exceptions=True)
+        if isinstance(mine, BaseException):
+            raise mine
+        failed = self._not_measured(mine, url, base, language)
+        if failed:
+            return failed
+        why = ""
+        if isinstance(theirs, BaseException):
+            why = "timeout" if "imeout" in type(theirs).__name__ else "other"
+        elif not theirs.get("ok"):
+            why = unreachable_reason(theirs)
+        elif blocked_by_bot_protection(theirs):
+            why = "blocked"
+        if why:
+            LOGGER.info("Rival %s not measured: %s (%s)", rival, why,
+                        str(theirs)[:160] if isinstance(theirs, BaseException) else (theirs.get("error") or "")[:160])
+        kind = (kind if kind in SITE_TYPES else "") or site_type_reply(user_text) or await asyncio.to_thread(
+            self._chosen_kind, sender, host)
+        return await self._complete(mine, url, base, language, sender, started, deadline_s, None, kind,
+                                    rival=None if why else theirs, rival_name=rival, rival_failed=why)
 
     def _chosen_kind(self, sender: str, host: str) -> str:
         """The site type this person picked for this site last time ("" if they never did)."""
@@ -637,14 +827,27 @@ class SiteDoctor:
         base = {"url": url, "host": host.removeprefix("www."), "language": language,
                 "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         LOGGER.info("Re-tune %s as %s", host, kind)
-        return await self._complete(data, url, base, language, sender, started, 12.0, None, kind, retuned=True)
+        rival = last.get("rival") or {}
+        return await self._complete(data, url, base, language, sender, started, 12.0, None, kind, retuned=True,
+                                    rival=rival.get("data"), rival_name=rival.get("name", ""))
 
     async def _complete(self, data: dict, url: str, base: dict, language: str, sender: str, started: float,
                         deadline_s: float, previous_id: str | None, kind: str = "", retuned: bool = False,
-                        compare: bool = True) -> dict:
-        """Score, write up, save and render a successful probe."""
+                        compare: bool = True, rival: dict | None = None, rival_name: str = "",
+                        rival_failed: str = "") -> dict:
+        """Score, write up, save and render a successful probe (with a competitor's: compared)."""
         host = base["host"]
         analysis = analyze(data, kind or None)
+        vs = None
+        if rival is not None:
+            # Their site is judged as your kind of site: the same checks, the same weights.
+            stype = (analysis["vitals"].get("customers") or {}).get("site_type") or None
+            vs = versus(analysis, analyze(rival, stype), rival_name)
+            vs["rival_url"] = rival.get("finalUrl") or rival.get("url") or ""
+            vs["rival_shots"] = rival.get("shots") or {}
+            vs["site_type"] = stype or ""
+            LOGGER.info("Compared %s with %s: %s vs %s, they lead in %s", host, rival_name, analysis["score"],
+                        vs["rival_score"], ",".join(vs["they_lead"]) or "-")
         llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
         writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
         seconds = time.perf_counter() - started
@@ -660,7 +863,11 @@ class SiteDoctor:
         first_report = self.last_report(sender) is None
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
         record = {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
-                  "writeup": writeup, "language": language, "ts": time.time()}
+                  "writeup": writeup, "language": language, "ts": time.time(),
+                  # The competitor's measurements, so naming the site type re-tunes the comparison too.
+                  **({"versus": vs, "rival": {"name": rival_name,
+                                              "data": {k: v for k, v in rival.items() if not k.endswith("Jpeg")}}}
+                     if vs else {})}
         self._remember(sender, record)
         emoji, word = band(analysis["score"])
         report = {
@@ -682,6 +889,8 @@ class SiteDoctor:
             "model": writeup.get("model", "rules"),
             "seconds": round(seconds, 1),
             **({"retuned": True} if retuned else {}),
+            **({"versus": vs} if vs else {}),
+            **({"versus_failed": {"rival": rival_name, "reason": rival_failed}} if rival_failed else {}),
         }
         # A re-tune is not a re-check: comparing it with the original would list dropped advice as "fixed".
         share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id, compare and not retuned)
@@ -692,9 +901,14 @@ class SiteDoctor:
             LOGGER.warning("Chat memory not saved: %s", str(exc)[:160])
         text = render_report(data, analysis, writeup, language, seconds,
                              compare=report.get("compare"), share_url=share_url, explain_score=first_report)
+        L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
         if retuned:
-            L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
             text = protect_code(f"_{L['retuned'].format(name=L['types'][kind])}_\n\n") + text
+        if vs:
+            kind_name = L["types"].get(vs["site_type"], "") if vs["site_type"] else ""
+            text = protect_code(render_versus(vs, host, writeup["fixes"], L, kind_name)) + "\n\n---\n\n" + text
+        elif rival_failed:
+            text = protect_code(L["vs_failed"].format(rival=rival_name, why=L["vs_why"][rival_failed])) + "\n\n" + text
         return {"text": text, "model": writeup.get("model", "rules"), "status": "completed",
                 "engine": engine, "score": analysis["score"], "report": report}
 
@@ -761,6 +975,11 @@ class SiteDoctor:
                 "biggest_files": (last["data"].get("desktop") or {}).get("biggest", []),
                 "console_errors": (last["data"].get("desktop") or {}).get("consoleErrors", [])[:5],
             }
+            vs = last.get("versus")
+            if vs:
+                context["competitor"] = {"site": vs["rival"], "score": vs["rival_score"], "areas": vs["rival_areas"],
+                                         "vitals": vs["rival_vitals"], "findings": vs["rival_findings"],
+                                         "they_do_better": vs["they_lead"], "you_do_better": vs["you_lead"]}
             system = (
                 "You are Site Doctor, a friendly website QA expert for small business owners. "
                 "Answer the user's question about the website check below in at most 120 words, "
@@ -782,7 +1001,10 @@ class SiteDoctor:
         # 👍, "details") are recognised. An e-mail (info@shop.com) has no space before its @ and stays.
         user_text = _MENTION.sub(" ", user_text).strip() or user_text
         url = extract_url(user_text)
-        if url:
+        urls = extract_urls(user_text) if url else []
+        if len(urls) == 2:
+            result = await self.compare(urls[0], urls[1], user_text, sender, deadline_s)
+        elif url:
             result = await self.check(url, user_text, sender, deadline_s)
         else:
             result = await self.answer(user_text, sender, history)

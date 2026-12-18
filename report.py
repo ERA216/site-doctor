@@ -853,6 +853,77 @@ def write_report(data: dict, analysis: dict, reply_language: str, timeout: float
     return attach_points(_write_report(data, analysis, reply_language, timeout), analysis)
 
 
+# ---------------------------------------------------------------- your site against a competitor's
+
+# Facts compared side by side, in the order they are shown. Smaller numbers win for the measures;
+# "found" wins for the customer checks. Close numbers count as level: both sites are measured once,
+# at the same moment, and a few tenths of a second or MB are within the noise of one visit.
+VERSUS_MEASURES = (
+    # key, relative margin, absolute margin
+    ("speed_s", 0.15, 0.3),
+    ("weight_mb", 0.2, 0.3),
+    ("js_errors", 0.0, 0.0),
+    ("broken_links", 0.0, 0.0),
+)
+VERSUS_CHECKS = ("call", "chat", "action_first_screen", "prices", "contact")
+
+
+def _lower_wins(mine: float | None, theirs: float | None, rel: float, floor: float) -> str:
+    if mine is None or theirs is None or abs(mine - theirs) <= max(floor, rel * max(mine, theirs)):
+        return "same"
+    return "mine" if mine < theirs else "theirs"
+
+
+def _found_wins(mine: bool | None, theirs: bool | None) -> str:
+    if mine is None or theirs is None or mine == theirs:
+        return "same"  # None: not seen whole, so not counted against either site
+    return "mine" if mine else "theirs"
+
+
+def versus(mine: dict, theirs: dict, rival: str) -> dict:
+    """Your site against a competitor's, both measured in the same way at the same moment and
+    scored by the same rules (the same kind of site). Plain facts, no model: what they do better,
+    what you do better. `mine` and `theirs` are analyze() results."""
+    vm, vt = mine["vitals"], theirs["vitals"]
+    # Phone estimates when both have one, else the measured desktop time: never one of each.
+    phone = vm.get("main_content_phone_s") is not None and vt.get("main_content_phone_s") is not None
+    speed_key = "main_content_phone_s" if phone else "main_content_s"
+    values = {
+        "speed_s": (vm.get(speed_key), vt.get(speed_key)),
+        "weight_mb": (vm.get("weight_mb"), vt.get("weight_mb")),
+        "js_errors": (vm.get("js_errors"), vt.get("js_errors")),
+        "broken_links": (vm.get("broken_links"), vt.get("broken_links"))
+        if vm.get("links_checked") and vt.get("links_checked") else (None, None),
+    }
+    rows = []
+    for key, rel, floor in VERSUS_MEASURES:
+        a, b = values[key]
+        rows.append({"key": key, "mine": a, "theirs": b, "better": _lower_wins(a, b, rel, floor)})
+    rows.append({"key": "mobile_fits", "mine": vm.get("mobile_fits"), "theirs": vt.get("mobile_fits"),
+                 "better": _found_wins(vm.get("mobile_fits"), vt.get("mobile_fits"))})
+    cm, ct = vm.get("customers") or {}, vt.get("customers") or {}
+    # Only the customer checks that fit your kind of site (a docs site is not asked for prices).
+    for key in VERSUS_CHECKS:
+        if cm and ct and key in (cm.get("checks") or ()):
+            rows.append({"key": key, "mine": cm.get(key), "theirs": ct.get(key),
+                         "better": _found_wins(cm.get(key), ct.get(key))})
+    return {
+        "rival": rival,
+        "score": mine["score"],
+        "rival_score": theirs["score"],
+        "areas": mine["areas"],
+        "rival_areas": theirs["areas"],
+        "speed_estimate": phone,
+        "rows": rows,
+        "they_lead": [r["key"] for r in rows if r["better"] == "theirs"],
+        "you_lead": [r["key"] for r in rows if r["better"] == "mine"],
+        # For questions in chat ("why are they faster?"): their real numbers, never invented ones.
+        "rival_vitals": vt,
+        "rival_findings": [{"area": i["area"], "title": i["title"], "penalty": i["penalty"]}
+                           for i in theirs["issues"][:8]],
+    }
+
+
 def _write_report(data: dict, analysis: dict, reply_language: str, timeout: float) -> dict:
     rejected: list[dict] = []
     if timeout >= 1.0:

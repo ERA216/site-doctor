@@ -4,7 +4,8 @@ Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for
     GET  /api/health                    -> {"ok": true, "browser": ..., "model": ...}
     GET  /api/check?url=yourshop.com&lang=en[&prev=<id>] -> full report as JSON (with its id and page link;
                                         compared with the previous report of the same site)
-    POST /api/check  {"url": "...", "lang": "en|ru|kk", "prev": "<id>"}
+    GET  /api/check?url=yourshop.com&vs=competitor.com -> the same, with "versus": both sites side by side
+    POST /api/check  {"url": "...", "lang": "en|ru|kk", "prev": "<id>", "vs": "<competitor>"}
     POST /api/feedback {"id": "<report id>", "vote": "up|down", "note": "..."} -> rate a report
     GET  /api/feedback/stats -> how many 👍 / 👎 reports got (counts only)
     GET  /api/report/<id>               -> a saved report as JSON
@@ -39,7 +40,7 @@ from luxor_browser import BrowserUnavailable, ProbeTimeout
 import reports_store
 from report import candidate_models
 from report import SITE_TYPES
-from site_doctor import DOCTOR, extract_url
+from site_doctor import DOCTOR, extract_url, extract_urls
 
 LOGGER = logging.getLogger("site_doctor.web")
 
@@ -151,30 +152,47 @@ def public_report(report: dict, base_url: str) -> dict:
     report = dict(report)
     if report.get("shots"):
         report["shots"] = _absolute(report["shots"], base_url)
+    if (report.get("versus") or {}).get("rival_shots"):
+        report["versus"] = {**report["versus"], "rival_shots": _absolute(report["versus"]["rival_shots"], base_url)}
     if report.get("id"):
         report["report_url"] = f"{base_url}/report/{report['id']}"
     return report
 
 
-def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = "", kind: str = "") -> tuple[int, dict]:
-    """Run one website check for the API. Returns (http_status, json_body)."""
+def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = "", kind: str = "",
+              vs: str = "") -> tuple[int, dict]:
+    """Run one website check for the API (with `vs`: against a competitor's site).
+    Returns (http_status, json_body)."""
     url = extract_url(url_text or "")
     if not url:
         return 400, {"status": "error", "error": "bad_url", "message": "Send a website address, e.g. yourshop.com"}
+    rival = extract_url(vs or "") if (vs or "").strip() else ""
+    if (vs or "").strip() and not rival:
+        return 400, {"status": "error", "error": "bad_rival", "message": "Send the competitor's address, e.g. theirshop.com"}
+    if rival and len(extract_urls(f"{url} {rival}")) < 2:
+        return 400, {"status": "error", "error": "same_site", "message": "That is the same website: send a competitor's site."}
     language = LANGS.get((lang or "en").lower()[:2], "English")
-    if not _slots.acquire(timeout=20):
+    # A comparison opens two Chromes: it takes both slots, so never more than MAX_PARALLEL at once.
+    need = min(2 if rival else 1, MAX_PARALLEL)
+    got = 0
+    deadline = time.monotonic() + 20
+    while got < need and _slots.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        got += 1
+    if got < need:
+        for _ in range(got):
+            _slots.release()
         return 429, {"status": "error", "error": "busy", "message": "Too many checks right now, try again in a minute."}
     started = time.perf_counter()
     try:
-        future = asyncio.run_coroutine_threadsafe(
-            asyncio.wait_for(
-                DOCTOR.check(url, url_text, f"web:{client}", DEADLINE_S - 0.5, language=language,
-                             previous_id=prev if reports_store.valid_id(prev) else None,
-                             kind=kind if kind in SITE_TYPES else None),
-                timeout=DEADLINE_S,
-            ),
-            _checks_loop(),
-        )
+        sender = f"web:{client}"
+        if rival:
+            job = DOCTOR.compare(url, rival, url_text, sender, DEADLINE_S - 0.5, language=language,
+                                 kind=kind if kind in SITE_TYPES else None)
+        else:
+            job = DOCTOR.check(url, url_text, sender, DEADLINE_S - 0.5, language=language,
+                               previous_id=prev if reports_store.valid_id(prev) else None,
+                               kind=kind if kind in SITE_TYPES else None)
+        future = asyncio.run_coroutine_threadsafe(asyncio.wait_for(job, timeout=DEADLINE_S), _checks_loop())
         try:
             result = future.result(timeout=DEADLINE_S + 2)
         except BaseException:
@@ -196,7 +214,8 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
         LOGGER.error("API check failed: %s: %s", type(exc).__name__, exc)
         return 500, {"status": "error", "error": "internal", "message": "The check failed, please try again."}
     finally:
-        _slots.release()
+        for _ in range(got):
+            _slots.release()
     report = public_report(result.get("report") or {}, base_url)
     report["latency_ms"] = int((time.perf_counter() - started) * 1000)
     return 200, report
@@ -259,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/check":
             q = parse_qs(parsed.query)
             return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0], q.get("prev", [""])[0],
-                               q.get("type", [""])[0])
+                               q.get("type", [""])[0], q.get("vs", [""])[0])
         match = _REPORT_API_RE.match(path)
         if match:
             saved = reports_store.load(match.group(1))
@@ -301,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/feedback":
             return self._feedback(str(body.get("id", "")), str(body.get("vote", "")), str(body.get("note", "")))
         return self._check(str(body.get("url", "")), str(body.get("lang", "en")), str(body.get("prev", "")),
-                           str(body.get("type", "")))
+                           str(body.get("type", "")), str(body.get("vs", "")))
 
     def _feedback(self, report_id: str, vote: str, note: str) -> None:
         client = _client_key(self)
@@ -318,12 +337,13 @@ class Handler(BaseHTTPRequestHandler):
                     f": {line['note'][:200]}" if line["note"] else "")
         return self._json(200, {"status": "ok"})
 
-    def _check(self, url_text: str, lang: str, prev: str = "", kind: str = "") -> None:
+    def _check(self, url_text: str, lang: str, prev: str = "", kind: str = "", vs: str = "") -> None:
         client = _client_key(self)
-        if _rate_limited(client):
+        # A comparison checks two sites: it counts as two checks.
+        if _rate_limited(client) or (vs.strip() and _rate_limited(client)):
             return self._json(429, {"status": "error", "error": "rate_limited",
                                     "message": f"Up to {PER_MINUTE} checks per minute, please wait a bit."})
-        status, payload = run_check(url_text[:500], lang, client, self._base_url(), prev[:20], kind[:10])
+        status, payload = run_check(url_text[:500], lang, client, self._base_url(), prev[:20], kind[:10], vs[:500])
         return self._json(status, payload)
 
 
