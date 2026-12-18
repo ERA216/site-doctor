@@ -32,7 +32,7 @@ except ImportError:
 from fetch_users_ping import track_shipmas_user
 from llm_client import resolve_llm_config
 from luxor_browser import ProbeTimeout
-from site_doctor import DOCTOR
+from site_doctor import COMPARE_SLA_S, DOCTOR, is_comparison
 
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
 LOGGER = logging.getLogger("shipmas.fetch_agent")
@@ -182,6 +182,8 @@ async def handle_user_query(
         track_shipmas_user(sender)
 
     deadline = _float_env("AGENT_SLA_SECONDS", 15.0) if sla_seconds is None else sla_seconds
+    if sla_seconds is None and is_comparison(clean_text):
+        deadline = max(deadline, _float_env("COMPARE_SLA_SECONDS", COMPARE_SLA_S))
     started = time.perf_counter()
     cfg = resolve_llm_config()
     history = _get_history(sender)

@@ -40,7 +40,7 @@ from luxor_browser import BrowserUnavailable, ProbeTimeout
 import reports_store
 from report import candidate_models
 from report import SITE_TYPES
-from site_doctor import DOCTOR, extract_url, extract_urls
+from site_doctor import COMPARE_SLA_S, DOCTOR, extract_url, extract_urls
 
 LOGGER = logging.getLogger("site_doctor.web")
 
@@ -172,35 +172,29 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
     if rival and len(extract_urls(f"{url} {rival}")) < 2:
         return 400, {"status": "error", "error": "same_site", "message": "That is the same website: send a competitor's site."}
     language = LANGS.get((lang or "en").lower()[:2], "English")
-    # A comparison opens two Chromes: it takes both slots, so never more than MAX_PARALLEL at once.
-    need = min(2 if rival else 1, MAX_PARALLEL)
-    got = 0
-    deadline = time.monotonic() + 20
-    while got < need and _slots.acquire(timeout=max(0.0, deadline - time.monotonic())):
-        got += 1
-    if got < need:
-        for _ in range(got):
-            _slots.release()
+    if not _slots.acquire(timeout=20):
         return 429, {"status": "error", "error": "busy", "message": "Too many checks right now, try again in a minute."}
+    # A comparison opens the two sites one after the other: a longer limit, still under 20 s.
+    limit = COMPARE_SLA_S if rival else DEADLINE_S
     started = time.perf_counter()
     try:
         sender = f"web:{client}"
         if rival:
-            job = DOCTOR.compare(url, rival, url_text, sender, DEADLINE_S - 0.5, language=language,
+            job = DOCTOR.compare(url, rival, url_text, sender, limit - 0.5, language=language,
                                  kind=kind if kind in SITE_TYPES else None)
         else:
-            job = DOCTOR.check(url, url_text, sender, DEADLINE_S - 0.5, language=language,
+            job = DOCTOR.check(url, url_text, sender, limit - 0.5, language=language,
                                previous_id=prev if reports_store.valid_id(prev) else None,
                                kind=kind if kind in SITE_TYPES else None)
-        future = asyncio.run_coroutine_threadsafe(asyncio.wait_for(job, timeout=DEADLINE_S), _checks_loop())
+        future = asyncio.run_coroutine_threadsafe(asyncio.wait_for(job, timeout=limit), _checks_loop())
         try:
-            result = future.result(timeout=DEADLINE_S + 2)
+            result = future.result(timeout=limit + 2)
         except BaseException:
             future.cancel()  # do not leave the check running in the background
             raise
     except (asyncio.TimeoutError, TimeoutError):
         return 504, {"status": "error", "error": "timeout", "url": url,
-                     "message": "The website did not finish loading within 15 seconds."}
+                     "message": f"The website did not finish loading within {int(limit)} seconds."}
     except ProbeTimeout as exc:
         # The browser worked; the site did not answer in time. Saying "warming up" here was wrong.
         LOGGER.warning("Probe timed out: %s", exc)
@@ -214,8 +208,7 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
         LOGGER.error("API check failed: %s: %s", type(exc).__name__, exc)
         return 500, {"status": "error", "error": "internal", "message": "The check failed, please try again."}
     finally:
-        for _ in range(got):
-            _slots.release()
+        _slots.release()
     report = public_report(result.get("report") or {}, base_url)
     report["latency_ms"] = int((time.perf_counter() - started) * 1000)
     return 200, report

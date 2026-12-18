@@ -615,6 +615,16 @@ _MAX_MEMORY = 256
 
 _MENTION = re.compile(r"(?:^|(?<=\s))@[A-Za-z0-9][\w.-]*")
 
+# A comparison opens two sites one after the other (two Chromes at once on the small hosting
+# plan slowed both past the limit), so it gets a longer limit, still under the 20 s promise.
+COMPARE_SLA_S = 19.0
+
+
+def is_comparison(text: str) -> bool:
+    """True when the message holds links to two different sites."""
+    text = _MENTION.sub(" ", text or "")
+    return bool(extract_url(text)) and len(extract_urls(text)) == 2
+
 
 class SiteDoctor:
     def __init__(self) -> None:
@@ -768,9 +778,9 @@ class SiteDoctor:
 
     async def compare(self, url: str, rival_url: str, user_text: str, sender: str, deadline_s: float,
                       language: str | None = None, kind: str | None = None) -> dict:
-        """Your site against a competitor's: both open in Chrome at the same moment (so the check
-        takes no longer than one), both scored by the same rules for your kind of site. The report
-        is yours (fixes, screenshots, re-check) with the comparison on top."""
+        """Your site against a competitor's: yours opens in Chrome first, theirs right after with
+        the time that is left, and both are scored by the same rules for your kind of site. The
+        report is yours (fixes, screenshots, re-check) with the comparison on top."""
         started = time.perf_counter()
         language = language or detect_language(user_text)
         lk = _labels_key(language)
@@ -785,14 +795,21 @@ class SiteDoctor:
                        "ru": "Я проверяю только публичные сайты (не localhost и не адреса внутренних сетей)."}
                 return {"text": msg[lk], "model": "rules", "status": "rejected",
                         "report": {**base, "status": "rejected", "message": msg[lk]}}
-        budget = self._probe_budget(deadline_s)
-        mine, theirs = await asyncio.gather(self._probe(url, budget), self._probe(rival_url, budget),
-                                            return_exceptions=True)
-        if isinstance(mine, BaseException):
-            raise mine
+        # One Chrome at a time: two at once on the small hosting plan slowed both past the limit.
+        mine = await self._probe(url, self._probe_budget(deadline_s - 4.5))
         failed = self._not_measured(mine, url, base, language)
         if failed:
             return failed
+        # Theirs gets what is left, minus ~4.5 s for the write-up and the margin.
+        left_ms = int((deadline_s - (time.perf_counter() - started) - 4.5) * 1000)
+        theirs: dict | BaseException
+        if left_ms < 3500:
+            theirs = TimeoutError("no time left for the competitor")
+        else:
+            try:
+                theirs = await self._probe(rival_url, max(4000, min(7000, left_ms)))
+            except Exception as exc:  # noqa: BLE001 - their site failing must not lose your report
+                theirs = exc
         why = ""
         if isinstance(theirs, BaseException):
             why = "timeout" if "imeout" in type(theirs).__name__ else "other"

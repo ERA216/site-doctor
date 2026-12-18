@@ -218,7 +218,10 @@ class SiteDoctorAgentTests(_FakeBrowserAndLLM):
         """v9: two links = your site against a competitor's, side by side, by the same rules."""
         sender = "agent1qcompare01"
         reply = self.ask("@site-doctor shop.example.com vs https://good.example.com", sender=sender)
-        self.assertEqual(sorted(self.probed), ["https://good.example.com", "https://shop.example.com"])
+        # One Chrome at a time: yours first, then theirs.
+        self.assertEqual(self.probed, ["https://shop.example.com", "https://good.example.com"])
+        self.assertTrue(site_doctor.is_comparison("@site-doctor shop.example.com vs https://good.example.com"))
+        self.assertFalse(site_doctor.is_comparison("@site-doctor shop.example.com and shop.example.com/menu"))
         self.assertIn("### 🆚 shop.example.com vs good.example.com", reply)
         self.assertRegex(reply, r"\*\*You: \d+/100 · good\.example\.com: \d+/100\*\* \(they lead by \d+\)")
         self.assertIn("| | yours | good.example.com |", reply)
