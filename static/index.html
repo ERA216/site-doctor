@@ -151,7 +151,7 @@ const UI = {
        try: "Check a website (no sign-up)", check: "Check",
        hint: "Public websites only. Up to 6 checks a minute. Or chat with the agent in", hint2: "(sign-in required there) and ask follow-up questions.",
        footer: "Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.",
-       vsPh: "vs. competitor.com (optional)", checkingVs: "Opening both sites in Chrome at the same moment… about 12 s",
+       vsPh: "vs. competitor.com (optional)", checkingVs: "Opening your site, then the competitor’s, in Chrome… about 15 s",
        checking: "Opening the site in Chrome, desktop and phone… about 10 s", failed: "The check failed, please try again.",
        offline: "Could not reach Site Doctor, please try again.", sample: "Sample report: a real check of bluebottlecoffee.com",
        shared: "Report", notFound: "This report does not exist or has expired. Check the site again below.",
@@ -169,7 +169,7 @@ const UI = {
        try: "Проверить сайт (без регистрации)", check: "Проверить",
        hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
        footer: "Site Doctor — агент Fetch.ai. Оценка считается по постоянным правилам из того, что измерил браузер; ИИ только пишет понятный текст.",
-       vsPh: "против конкурента: site.com (необязательно)", checkingVs: "Открываю оба сайта в Chrome одновременно… около 12 с",
+       vsPh: "против конкурента: site.com (необязательно)", checkingVs: "Открываю в Chrome ваш сайт, потом сайт конкурента… около 15 с",
        checking: "Открываю сайт в Chrome, компьютер и телефон… около 10 с", failed: "Проверка не удалась, попробуйте ещё раз.",
        offline: "Не удалось связаться с Site Doctor, попробуйте ещё раз.", sample: "Пример отчёта: настоящая проверка bluebottlecoffee.com",
        shared: "Отчёт", notFound: "Такого отчёта нет или срок его хранения истёк. Проверьте сайт заново ниже.",
@@ -187,7 +187,7 @@ const UI = {
        try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
        hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
        footer: "Site Doctor — Fetch.ai агенті. Баға браузер өлшеген деректерден тұрақты ережелермен есептеледі; ЖИ тек түсінікті мәтін жазады.",
-       vsPh: "бәсекелеске қарсы: site.com (міндетті емес)", checkingVs: "Екі сайт Chrome-да бір мезетте ашылуда… шамамен 12 с",
+       vsPh: "бәсекелеске қарсы: site.com (міндетті емес)", checkingVs: "Chrome-да алдымен сіздің, содан кейін бәсекелестің сайты ашылуда… шамамен 15 с",
        checking: "Сайт Chrome-да ашылуда, компьютер және телефон… шамамен 10 с", failed: "Тексеру сәтсіз болды, қайта көріңіз.",
        offline: "Site Doctor-ға қосылу мүмкін болмады, қайта көріңіз.", sample: "Үлгі есеп: bluebottlecoffee.com сайтының нақты тексерісі",
        shared: "Есеп", notFound: "Мұндай есеп жоқ немесе сақталу мерзімі өтіп кеткен. Сайтты төменде қайта тексеріңіз.",
@@ -233,7 +233,7 @@ const LABELS = {
             pass: (p, b, s) => `🎯 Your top 3 fixes below are worth up to +${p} points: enough to pass ${b} (${s}).`,
             chase: (p, b, g) => `🎯 Your top 3 fixes below are worth up to +${p} points; ${b} is ${g} ahead, so start with fix 1.`,
             ahead: p => `🎯 You are ahead. The fixes below (up to +${p}) widen the lead.`,
-            fair: name => `Both sites were opened at the same moment in the same Chrome and scored by the same rules${name ? ` (${name})` : ""}.`,
+            fair: name => `Both sites were opened in the same Chrome, seconds apart, and scored by the same rules${name ? ` (${name})` : ""}.`,
             failed: (b, why) => `🆚 Couldn't open ${b} for the comparison (${why}), so here is your site on its own. Try the comparison again in a minute.`,
             why: {dns: "the domain does not resolve", ssl: "an SSL certificate problem", refused: "the server refused", timeout: "it did not load in time", other: "it did not open", blocked: "it blocks automated visits"},
             phones: "On a phone, side by side"}},
@@ -266,7 +266,7 @@ const LABELS = {
             pass: (p, b, s) => `🎯 3 исправления ниже стоят до +${p} баллов: этого хватит, чтобы обойти ${b} (${s}).`,
             chase: (p, b, g) => `🎯 3 исправления ниже стоят до +${p} баллов; ${b} впереди на ${g}, начните с первого.`,
             ahead: p => `🎯 Вы впереди. Исправления ниже (до +${p}) увеличат отрыв.`,
-            fair: name => `Оба сайта открыты в одну и ту же минуту в одном Chrome и оценены по одним правилам${name ? ` (${name})` : ""}.`,
+            fair: name => `Оба сайта открыты в одном Chrome с разницей в несколько секунд и оценены по одним правилам${name ? ` (${name})` : ""}.`,
             failed: (b, why) => `🆚 Не удалось открыть ${b} для сравнения (${why}), поэтому ниже только ваш сайт. Попробуйте сравнить ещё раз через минуту.`,
             why: {dns: "домен не находится", ssl: "проблема с SSL-сертификатом", refused: "сервер отказал", timeout: "не загрузился вовремя", other: "не открылся", blocked: "закрыт от автоматических визитов"},
             phones: "На телефоне, рядом"}},
@@ -299,7 +299,7 @@ const LABELS = {
             pass: (p, b, s) => `🎯 Төмендегі 3 түзету +${p} баллға дейін береді: ${b} (${s}) сайтынан озуға жетеді.`,
             chase: (p, b, g) => `🎯 Төмендегі 3 түзету +${p} баллға дейін береді; ${b} ${g} балл алда, біріншісінен бастаңыз.`,
             ahead: p => `🎯 Сіз алдасыз. Төмендегі түзетулер (+${p} дейін) айырманы ұлғайтады.`,
-            fair: name => `Екі сайт бір мезетте бір Chrome-да ашылып, бірдей ережелермен бағаланды${name ? ` (${name})` : ""}.`,
+            fair: name => `Екі сайт бір Chrome-да бірнеше секунд арасымен ашылып, бірдей ережелермен бағаланды${name ? ` (${name})` : ""}.`,
             failed: (b, why) => `🆚 Салыстыру үшін ${b} ашылмады (${why}), сондықтан төменде тек сіздің сайтыңыз. Бір минуттан кейін қайта салыстырып көріңіз.`,
             why: {dns: "домен табылмады", ssl: "SSL сертификат мәселесі", refused: "сервер бас тартты", timeout: "уақытында жүктелмеді", other: "ашылмады", blocked: "автоматты кірулерге жабық"},
             phones: "Телефонда, қатар"}},
@@ -433,7 +433,7 @@ function typeRow(r) {
     $("p", {class: "hint"}, L.typeHint));
 }
 
-// v9: your site against a competitor's, both measured at the same moment and scored by the same rules.
+// v9: your site against a competitor's, both measured seconds apart and scored by the same rules.
 function versusCard(r) {
   const v = r.versus, V = L.vs, a = v.score, b = v.rival_score;
   const val = (key, x) => x == null ? (["speed_s", "weight_mb", "js_errors", "broken_links"].includes(key) ? "–" : "❔")

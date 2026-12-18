@@ -857,7 +857,7 @@ def write_report(data: dict, analysis: dict, reply_language: str, timeout: float
 
 # Facts compared side by side, in the order they are shown. Smaller numbers win for the measures;
 # "found" wins for the customer checks. Close numbers count as level: both sites are measured once,
-# at the same moment, and a few tenths of a second or MB are within the noise of one visit.
+# seconds apart, and a few tenths of a second or MB are within the noise of one visit.
 VERSUS_MEASURES = (
     # key, relative margin, absolute margin
     ("speed_s", 0.15, 0.3),
@@ -881,7 +881,7 @@ def _found_wins(mine: bool | None, theirs: bool | None) -> str:
 
 
 def versus(mine: dict, theirs: dict, rival: str) -> dict:
-    """Your site against a competitor's, both measured in the same way at the same moment and
+    """Your site against a competitor's, both measured in the same way seconds apart and
     scored by the same rules (the same kind of site). Plain facts, no model: what they do better,
     what you do better. `mine` and `theirs` are analyze() results."""
     vm, vt = mine["vitals"], theirs["vitals"]
