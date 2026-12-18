@@ -60,17 +60,26 @@
   {
    "title": "Reduce page weight",
    "why": "The 7.8 MB page size wastes mobile data and slows down loading, which can discourage potential customers from browsing your products.",
-   "how": "Compress images, use lazy-loading for off-screen content, and remove unused scripts to lighten the page."
+   "how": "Compress images, use lazy-loading for off-screen content, and remove unused scripts to lighten the page.",
+   "points": 8,
+   "area": "speed",
+   "impact": "high"
   },
   {
    "title": "Fix JavaScript errors",
    "why": "With 13 active errors, your site's interactive features like menus or shopping carts may fail, directly losing you sales.",
-   "how": "Open your browser console to identify and resolve the specific script conflicts causing these failures."
+   "how": "Open your browser console to identify and resolve the specific script conflicts causing these failures.",
+   "points": 8,
+   "area": "errors",
+   "impact": "high"
   },
   {
-   "title": "Improve mobile loading speed",
-   "why": "The site takes about 2.9 s to load on a phone, which is slower than ideal and may cause visitors to leave.",
-   "how": "Resize main images to be under 200 KB and add `fetchpriority=\"high\"` to the primary hero image."
+   "title": "No one-tap call or chat",
+   "why": "Phone visitors can only reach you through a form, email or another page; most will not bother.",
+   "how": "Add a tap-to-call link (`<a href=\"tel:+1XXXXXXXXXX\">`) or a WhatsApp/Telegram button (`https://wa.me/1XXXXXXXXXX`).",
+   "points": 6,
+   "area": "customers",
+   "impact": "medium"
   }
  ],
  "visual": "The layout is clean and professional, but the large hero image and cookie banner take up significant space on smaller screens.",
