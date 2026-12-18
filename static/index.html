@@ -9,6 +9,12 @@
 <meta property="og:description" content="Real Chrome, desktop + phone. Score, screenshots and 3 fixes. No sign-up.">
 <meta property="og:image" content="https://site-doctor-production.up.railway.app/brand/banner.png">
 <link rel="icon" type="image/png" href="/brand/avatar.png">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebApplication", "name": "Site Doctor",
+ "url": "https://site-doctor-production.up.railway.app/", "applicationCategory": "BusinessApplication",
+ "operatingSystem": "Any (web browser)", "isAccessibleForFree": true,
+ "description": "Website check for small businesses: real Chrome on desktop and phone, a score out of 100, screenshots and 3 fixes. Compare with a competitor."}
+</script>
 <style>
 :root{--ink:#17202f;--muted:#5d6779;--line:#e3e7ee;--bg:#f6f7fa;--card:#fff;--accent:#1d6ef2;
   --good:#16884a;--ok:#b7791f;--bad:#c53030}
@@ -140,6 +146,7 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
   <footer>
     <span data-t="footer">Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.</span>
     <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">@site-doctor</a> ·
+    <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener" data-t="contact">Questions or feedback? Contact us in the ASI:One chat</a> ·
     JSON API: <code>GET /api/check?url=example.com&amp;lang=en</code>
   </footer>
 </main>
@@ -150,6 +157,7 @@ const UI = {
   en: {lead: "Send any website link. In about 10 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.",
        try: "Check a website (no sign-up)", check: "Check",
        hint: "Public websites only. Up to 6 checks a minute. Or chat with the agent in", hint2: "(sign-in required there) and ask follow-up questions.",
+       contact: "Questions or feedback? Contact us in the ASI:One chat",
        footer: "Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.",
        vsPh: "vs. competitor.com (optional)", checkingVs: "Opening your site, then the competitor’s, in Chrome… about 15 s",
        checking: "Opening the site in Chrome, desktop and phone… about 10 s", failed: "The check failed, please try again.",
@@ -168,6 +176,7 @@ const UI = {
   ru: {lead: "Пришлите ссылку на любой сайт. Примерно за 10 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
        try: "Проверить сайт (без регистрации)", check: "Проверить",
        hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
+       contact: "Вопросы или отзыв? Свяжитесь с нами в чате ASI:One",
        footer: "Site Doctor — агент Fetch.ai. Оценка считается по постоянным правилам из того, что измерил браузер; ИИ только пишет понятный текст.",
        vsPh: "против конкурента: site.com (необязательно)", checkingVs: "Открываю в Chrome ваш сайт, потом сайт конкурента… около 15 с",
        checking: "Открываю сайт в Chrome, компьютер и телефон… около 10 с", failed: "Проверка не удалась, попробуйте ещё раз.",
@@ -186,6 +195,7 @@ const UI = {
   kk: {lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 10 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
        try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
        hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
+       contact: "Сұрақ не пікір бар ма? ASI:One чатында бізбен байланысыңыз",
        footer: "Site Doctor — Fetch.ai агенті. Баға браузер өлшеген деректерден тұрақты ережелермен есептеледі; ЖИ тек түсінікті мәтін жазады.",
        vsPh: "бәсекелеске қарсы: site.com (міндетті емес)", checkingVs: "Chrome-да алдымен сіздің, содан кейін бәсекелестің сайты ашылуда… шамамен 15 с",
        checking: "Сайт Chrome-да ашылуда, компьютер және телефон… шамамен 10 с", failed: "Тексеру сәтсіз болды, қайта көріңіз.",

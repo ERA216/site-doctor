@@ -208,6 +208,10 @@ def site_type(data: dict, biz: dict) -> str:
     if canvas_share(data) >= INTERACTIVE_SHARE:
         sells = biz.get("tel") or biz.get("phoneText") or biz.get("price") or kinds.get("cart")
         pts["app"] += 1 if sells else 3
+    # A form that asks for a web address ("paste your site link") is a web tool's input, not a
+    # shop's or café's: the page is software (Site Doctor itself got "add a phone and prices").
+    if biz.get("toolForms") and not (kinds.get("cart") or biz.get("tel")):
+        pts["app"] += 2
     host = urlparse(data.get("finalUrl") or data.get("url") or "").hostname or ""
     if re.search(r"\.(org|edu|gov|ac\.[a-z]{2}|edu\.[a-z]{2}|gov\.[a-z]{2})$", host):
         pts["info"] += 2
@@ -300,7 +304,8 @@ def _typed_customer_issues(issues: list, stype: str, biz: dict, any_contact: boo
                             f"Show a price or a starting price{example} for your main offers, or link to your menu or price list near the top."))
 
 
-# Which customer checks fit each kind of site ("" = the type is unclear: the general checks).
+# Which customer checks fit each kind of site ("" = the type is unclear and the page sells: the
+# general checks; a page of unclear type that sells nothing is only asked for a way to reach it).
 CUSTOMER_CHECKS = {
     "local": ("call", "chat", "action_first_screen", "prices"),
     "shop": ("contact", "action_first_screen", "prices"),
@@ -325,6 +330,7 @@ def analyze(data: dict, site_kind: str | None = None) -> dict:
     if biz:
         biz = {**biz, "interactive": canvas_share(data) >= INTERACTIVE_SHARE}
     stype = site_kind if site_kind in SITE_TYPES else (site_type(data, biz) if biz else "")
+    commercial = False
     if biz:
         one_tap = (biz.get("tel") or 0) + (biz.get("chat") or 0) > 0
         any_contact = one_tap or any(biz.get(k) for k in ("mailto", "leadForms", "contactLinks", "phoneText"))
@@ -557,7 +563,7 @@ def analyze(data: dict, site_kind: str | None = None) -> dict:
         "https": bool(seo.get("https")),
         # True = found, False = checked and missing, None = not found but the page was not seen whole.
         "customers": {
-            "site_type": stype, "site_type_auto": site_kind not in SITE_TYPES, "checks": list(CUSTOMER_CHECKS[stype]),
+            "site_type": stype, "site_type_auto": site_kind not in SITE_TYPES, "checks": list(CUSTOMER_CHECKS[stype] if stype or commercial else ("contact",)),
             "contact": bool(any_contact) or (None if not biz.get("complete", True) else False),
             "call": bool(biz.get("tel")) or (None if not biz.get("complete", True) else False),
             "chat": bool(biz.get("chat")) or (None if not biz.get("complete", True) else False),

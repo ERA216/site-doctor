@@ -550,6 +550,15 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertEqual(customers(tool), ["No way to reach you", "No action button on the first phone screen"])
         self.assertNotIn("tel:", " ".join(i["fix"] for i in report.analyze(tool)["issues"]))
         self.assertEqual(report.site_type(page("https://x.example.com"), page("https://x.example.com")["mobile"]["biz"]), "")
+        # v11: a page whose main form asks for a web address is a web tool (Site Doctor's own page got
+        # "add a phone and prices"); with its form on the first screen it has its next step.
+        checker = page("https://checker.example.com", toolForms=1, actionFirstScreen=1, price=True, contactLinks=0,
+                       kinds={"cart": 0, "local": 0, "app": 0, "info": 0})
+        self.assertEqual(report.site_type(checker, checker["mobile"]["biz"]), "app")
+        self.assertEqual(customers(checker), ["No way to reach you"])
+        # A page of unclear type that sells nothing shows only the check it is scored on.
+        plain = page("https://x.example.com", actionSample=[])
+        self.assertEqual(report.analyze(plain)["vitals"]["customers"]["checks"], ["contact"])
         # The owner's word beats detection: as a local business the same docs site gets the café checks.
         self.assertEqual(customers(docs, "local"), ["No action button on the first phone screen", "No one-tap call or chat",
                                                     "No prices shown"])

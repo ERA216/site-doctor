@@ -226,11 +226,19 @@ const BIZ_EVAL = (screenH) => {
     const t = String(b.innerText || b.getAttribute("aria-label") || "").trim().toLowerCase();
     return t.length > 1 && t.length < 40 && CONTACT.test(t) && !/donat|support us/.test(t);
   });
+  const formFields = (f) => [...f.querySelectorAll('input[type="tel"],input[type="email"],input[type="text"],input[type="url"],input:not([type]),textarea')]
+    .filter((i) => !/^(q|s|query|search)$/i.test(i.name || ""));
+  // A tool's own input ("paste your website link", Site Doctor's and LeakFinder's home pages) asks
+  // for a web address, not for the visitor's contacts: it is the next step, not a request form.
+  const ADDRESS_FIELD = /url|link|website|web site|domain|https?:|www\.|\.(com|org|net|io|app|dev)\b|адрес сайта|ссылк|сілтеме/i;
+  const addressOnly = (f) => formFields(f).every((i) => i.type === "url"
+    || ADDRESS_FIELD.test([i.name, i.id, i.placeholder, i.getAttribute("aria-label"), (i.labels && i.labels[0] ? i.labels[0].innerText : "")].join(" ")));
+  const toolForms = [];
   const leadForms = [...document.querySelectorAll("form")].filter((f) => {
     if (f.getAttribute("role") === "search" || f.querySelector('input[type="search"]')) return false;
-    const fields = [...f.querySelectorAll('input[type="tel"],input[type="email"],input[type="text"],input:not([type]),textarea')]
-      .filter((i) => !/^(q|s|query|search)$/i.test(i.name || ""));
-    return fields.length > 0 && !!f.querySelector('button,input[type="submit"]');
+    if (!formFields(f).length || !f.querySelector('button,input[type="submit"]')) return false;
+    if (addressOnly(f)) { toolForms.push(f); return false; }
+    return true;
   });
   // English words need \b ("try" must not match "country"); \b is ASCII-only, so Cyrillic stems go without it.
   const ACTION = new RegExp("\\b(" + [
@@ -273,7 +281,12 @@ const BIZ_EVAL = (screenH) => {
     const r = el.getBoundingClientRect();
     return r.width >= 96 && r.height >= 32 && firstScreen(el) && (filled(el) || filled(el.firstElementChild));
   });
-  const actionFirst = [...new Set([...actionEls.filter(firstScreen), ...ctaFirst])];
+  // A form you can fill in right on the first screen (a sign-up, a request, a tool's address box)
+  // is the clearest next step there is, whatever its button says ("Check", "Go", an arrow icon).
+  const formFirst = [...leadForms, ...toolForms].filter((f) => formFields(f).some(firstScreen)
+    && [...f.querySelectorAll('button,input[type="submit"]')].some(firstScreen))
+    .map((f) => f.querySelector('button[type="submit"],input[type="submit"]') || f.querySelector("button"));
+  const actionFirst = [...new Set([...actionEls.filter(firstScreen), ...ctaFirst, ...formFirst])];
   // For shops and marketplaces a visible search box is the next step too.
   const searchFirst = [...document.querySelectorAll('input[type="search"],form[role="search"] input,input[name*="search" i],input[name="q"],input[placeholder*="search" i],input[placeholder*="поиск" i],input[placeholder*="найти" i],input[placeholder*="иска" i],input[aria-label*="search" i],input[aria-label*="поиск" i],input[placeholder*="іздеу" i]')]
     .some(firstScreen);
@@ -357,6 +370,7 @@ const BIZ_EVAL = (screenH) => {
     actions: actionEls.length, actionFirstScreen: actionFirst.length, actionSample: pick(actionFirst.length ? actionFirst : actionEls),
     oneTapFirstScreen: oneTapFirst, price: PRICE.test(text), screenHeight: H, textLength: text.trim().length, links: links.length, botWall, phoneText, complete, footer, searchFirstScreen: searchFirst, scrollH: document.documentElement.scrollHeight,
     ready: document.readyState === "complete", priceLinks: priceLinks.length, ctaFirstScreen: ctaFirst.length,
+    toolForms: toolForms.length, formFirstScreen: formFirst.length,
   };
 };
 
