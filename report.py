@@ -660,8 +660,9 @@ Rules:
   when a speed finding is in "top_findings"), then name the biggest problem.
 - Exactly 3 fixes. Write one fix for each item of "top_findings", in the SAME ORDER: never reorder, merge or
   replace them (the order is the owner's priority list and must not change between checks). Each title names
-  the same problem as its finding, written in "reply_language" (translate it, never copy English). If "top_findings" has fewer than 3 items, add low-effort improvements from
-  "other_findings" or from what the screenshots clearly show. Problems you see only in the screenshots go in "visual".
+  the same problem as its finding, written in "reply_language" (translate it, never copy English). If "top_findings" has
+  fewer than 3 items, write fewer fixes (none for none): never add fixes of your own, they were false ("add a favicon"
+  to a page that has one). Problems you see only in the screenshots go in "visual".
 - Findings in the "customers" area (no way to contact, no one-tap call or chat, no action button, no prices) cost the
   owner sales directly: say so plainly. "No contact details" is a mild one: the page sells nothing, so never talk
   about buyers or sales for it.
@@ -680,9 +681,10 @@ Rules:
   chat apps delete bare HTML tags, which would mangle the fix. Never write the html, head or body tags with angle
   brackets (say "the html tag"): the chat then breaks the whole message.
 - Never invent numbers. Only use numbers that appear in the measurements.
-- If there are fewer than 3 findings, add useful low-effort improvements that fit what you see. Never suggest
-  adding what "vitals.customers" says was found (true): a contact path, a call or chat link, an action button,
-  prices. A 100/100 site with "contact": true was told to "add contact information".
+- Never suggest adding what "vitals.customers" says was found (true): a contact path, a call or chat link, an
+  action button, prices.
+- With no findings at all, the verdict says plainly that the site passed every check and names what is good
+  (fast, fits a phone, no errors, a clear next step), with no "but".
 - Write in the language given in "reply_language". Keep technical terms simple."""
 
 
@@ -797,7 +799,7 @@ def llm_writeup(data: dict, analysis: dict, reply_language: str, timeout: float,
     text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     parsed = json.loads(text)
     fixes = [f for f in (parsed.get("fixes") or []) if isinstance(f, dict) and f.get("title")][:3]
-    if not parsed.get("verdict") or not fixes:
+    if not parsed.get("verdict") or (not fixes and analysis["issues"]):
         raise RuntimeError("LLM returned an incomplete write-up")
     result = {
         "verdict": str(parsed["verdict"]).strip(),
@@ -850,7 +852,10 @@ def attach_points(writeup: dict, analysis: dict) -> dict:
     owner sees which one matters most (@alexchengfgg, @royxzyz8393). Extra fixes the model adds
     for a site with fewer than 3 findings cost no points and get none."""
     top = top_findings(analysis["issues"])
-    for fix, finding in zip(writeup.get("fixes") or [], top):
+    # One fix per finding: ideas the model adds on its own were false on healthy sites (a 100/100 page
+    # was told to add the favicon, language and description it had).
+    writeup["fixes"] = (writeup.get("fixes") or [])[:len(top)]
+    for fix, finding in zip(writeup["fixes"], top):
         fix["points"] = finding["penalty"]
         fix["area"] = finding["area"]
         fix["impact"] = impact(finding["penalty"])

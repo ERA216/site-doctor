@@ -559,6 +559,9 @@ class WebApiTests(_FakeBrowserAndLLM):
         # A page of unclear type that sells nothing shows only the check it is scored on.
         plain = page("https://x.example.com", actionSample=[])
         self.assertEqual(report.analyze(plain)["vitals"]["customers"]["checks"], ["contact"])
+        # A clean site gets no made-up fixes ("add a favicon" to a page that had one): one fix per finding.
+        made_up = {"verdict": "ok", "fixes": [{"title": t, "why": "", "how": ""} for t in ("a", "b", "c")]}
+        self.assertEqual(report.attach_points(made_up, {"issues": []})["fixes"], [])
         # The owner's word beats detection: as a local business the same docs site gets the café checks.
         self.assertEqual(customers(docs, "local"), ["No action button on the first phone screen", "No one-tap call or chat",
                                                     "No prices shown"])

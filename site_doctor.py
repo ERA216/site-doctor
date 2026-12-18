@@ -74,7 +74,7 @@ def _labels_key(language: str) -> str:
 
 LABELS = {
     "en": {
-        "score": "Health score", "fixes": "Top 3 fixes", "vitals": "Vitals",
+        "score": "Health score", "fixes": "Top 3 fixes", "no_fixes": "Nothing to fix: none of our checks cost this site points.", "vitals": "Vitals",
         "main": "Main content", "weight": "page weight", "req": "requests",
         "fits": "fits the screen ✅", "overflow": "wider than the screen ❌", "mobile": "Mobile",
         "js": "JS errors", "failed": "failed files", "broken": "Broken links", "of": "of",
@@ -130,7 +130,7 @@ LABELS = {
                    "timeout": "it did not load in time", "other": "it did not open", "blocked": "it blocks automated visits"},
     },
     "ru": {
-        "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "vitals": "Показатели",
+        "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "no_fixes": "Исправлять нечего: ни одна наша проверка не сняла с сайта баллы.", "vitals": "Показатели",
         "main": "Основной контент", "weight": "вес страницы", "req": "запросов",
         "fits": "помещается в экран ✅", "overflow": "шире экрана ❌", "mobile": "Телефон",
         "js": "Ошибки JS", "failed": "не загрузились", "broken": "Битые ссылки", "of": "из",
@@ -467,6 +467,8 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         if fix.get("how"):
             lines += ["", f"   ↳ {fix['how']}"]
         lines.append("")
+    if not writeup["fixes"]:
+        lines += [L.get("no_fixes", "Nothing to fix."), ""]
     lines += [f"**{L['vitals']}**", ""] + [f"- {part}" for part in _fmt_vitals(analysis, L)]
     if writeup.get("visual"):
         lines += ["", f"👁 {writeup['visual']}"]
