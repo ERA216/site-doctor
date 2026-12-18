@@ -574,10 +574,17 @@ form.addEventListener("submit", e => {
   const vs = document.getElementById("vs").value.trim();
   if (url) runCheck(url, langSel.value, lastId(hostOf(url)), null, "", vs);
 });
-langSel.addEventListener("change", () => setUi(langSel.value));
+langSel.addEventListener("change", () => {
+  setUi(langSel.value);
+  try { localStorage.setItem("sd-lang", langSel.value); } catch (e) { /* private mode: not remembered */ }
+});
 
-// Start in the visitor's language (Kazakh or Russian browsers), English otherwise.
-const startLang = langKey(navigator.language);
+// English unless asked otherwise: a ?lang=ru / ?lang=kk link, or the visitor's own earlier choice.
+// (Not the browser language: judges and testers on a Russian-language browser expect English.)
+let savedLang = "";
+try { savedLang = localStorage.getItem("sd-lang") || ""; } catch (e) { /* storage blocked */ }
+const askedLang = new URLSearchParams(location.search).get("lang") || savedLang;
+const startLang = askedLang ? langKey(askedLang) : "en";
 langSel.value = startLang;
 setUi(startLang);
 
