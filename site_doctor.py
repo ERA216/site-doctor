@@ -600,8 +600,8 @@ class SiteDoctor:
         engine = data.get("engine")
         if not data.get("ok"):
             reason = unreachable_reason(data)
-            LOGGER.info("Unreachable %s: %s (%s), browser %s ms", host, reason,
-                        (data.get("error") or "")[:160], data.get("elapsedMs"))
+            LOGGER.info("Unreachable %s: %s (%s), browser %s ms %s", host, reason,
+                        (data.get("error") or "")[:160], data.get("elapsedMs"), data.get("timing") or "")
             return {"text": render_unreachable(data, url, language), "model": "rules",
                     "status": "unreachable", "engine": engine,
                     "report": {**base, "status": "unreachable", "reason": reason, "engine": engine,
