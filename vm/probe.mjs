@@ -471,7 +471,7 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     // stable frame, which took 2.6 s on a heavy page (bluebottlecoffee.com) and left the phone pass
     // no time. This takes ~0.1 s on most pages; up to 1.5 s for a busy 3D page, never past the hard stop.
     const dshot = await Promise.race([
-      cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 60 }),
+      cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 60, optimizeForSpeed: true }),
       sleep(Math.max(400, Math.min(1500, remaining() + 600))).then(() => null),
     ]).catch(() => null);
     if (dshot?.data) writeFileSync(`${dir}/desktop.jpg`, Buffer.from(dshot.data, "base64"));
@@ -529,7 +529,7 @@ async function mobilePassShared(ctx, ua) {
     mark("mobileEval");
     try {
       const shot = await Promise.race([
-        cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 55 }),
+        cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 55, optimizeForSpeed: true }),
         // Never past the hard stop (budget + 2 s), which would drop the whole phone pass.
         sleep(Math.max(600, Math.min(2500, remaining() + 1300))).then(() => null),
       ]);
