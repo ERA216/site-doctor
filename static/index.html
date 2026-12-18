@@ -54,6 +54,7 @@ button.ghost{background:#eef3fe;color:var(--accent)}
 .area .row{display:flex;justify-content:space-between}
 .bar{height:7px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:3px}
 .bar i{display:block;height:100%;border-radius:9px}
+.area .lost{color:var(--muted);font-size:12.5px;line-height:1.35;margin-top:3px}
 .vitals{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
 .vital{background:var(--bg);border-radius:10px;padding:10px 12px}
 .vital b{display:block;font-size:19px}
@@ -180,6 +181,7 @@ const LABELS = {
   en: {areas: {customers: "Customers", speed: "Speed", mobile: "Phone", errors: "Errors", basics: "Basics", security: "Security"},
        yours: "Your report", locale: "en-GB", fixes: "Top 3 fixes", see: "What visitors see", desktop: "Desktop", phone: "Phone", noPhone: "No phone screenshot: the site answered the phone too slowly.", measurements: "Measurements",
        weights: list => `Areas weigh differently, together 100 points: ${list}. A low bar in a small area costs only a few points.`,
+       lost: (n, why) => `−${n} of 100${why ? ": " + why : ""}`,
        all: n => `All ${n} findings`, meta: (when, s) => `checked ${when} in ${s} s`, browser: "Browser", writeup: "write-up",
        v: {phone: "main content on a 4G phone (estimate)", desktop: "main content, fast desktop connection",
            weight: "page weight", requests: "requests", fits: "Fits", wide: "Too wide", screen: "on a phone screen",
@@ -192,6 +194,7 @@ const LABELS = {
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
        yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
        weights: list => `Разделы весят по-разному, вместе 100 баллов: ${list}. Низкая полоска в маленьком разделе стоит всего несколько баллов.`,
+       lost: (n, why) => `−${n} из 100${why ? ": " + why : ""}`,
        all: n => `Все находки (${n})`, meta: (when, s) => `проверено ${when} за ${s} с`, browser: "Браузер", writeup: "текст",
        v: {phone: "основной контент на телефоне в 4G (оценка)", desktop: "основной контент, быстрый интернет на компьютере",
            weight: "вес страницы", requests: "запросов", fits: "Помещается", wide: "Шире экрана", screen: "на экране телефона",
@@ -204,6 +207,7 @@ const LABELS = {
   kk: {areas: {customers: "Клиенттер", speed: "Жылдамдық", mobile: "Телефон", errors: "Қателер", basics: "Негіздер", security: "Қауіпсіздік"},
        yours: "Сіздің есебіңіз", locale: "ru-RU", dateStyle: "short", fixes: "Ең маңызды 3 түзету", see: "Келушілер не көреді", desktop: "Компьютер", phone: "Телефон", noPhone: "Телефон скриншоты жоқ: сайт телефонға тым баяу жауап берді.", measurements: "Өлшемдер",
        weights: list => `Бөлімдердің салмағы әртүрлі, барлығы 100 балл: ${list}. Шағын бөлімдегі төмен жолақ бірнеше балл ғана тұрады.`,
+       lost: (n, why) => `100-ден −${n}${why ? ": " + why : ""}`,
        all: n => `Барлық табылғандар (${n})`, meta: (when, s) => `${when} тексерілді, ${s} с`, browser: "Браузер", writeup: "мәтін",
        v: {phone: "4G телефонда негізгі контент (бағалау)", desktop: "негізгі контент, компьютерде жылдам интернет",
            weight: "бет салмағы", requests: "сұраныс", fits: "Сыяды", wide: "Экраннан кең", screen: "телефон экранында",
@@ -324,6 +328,9 @@ function rateCard(r) {
 }
 
 // What kind of site the customer advice was tuned for (testers: a docs site got café advice).
+// Finding titles carry **bold** and `code` marks; the short "what cost the points" line wants plain text.
+const plain = t => String(t || "").replace(/[*`_]/g, "");
+
 function typeRow(r) {
   const c = (r.vitals || {}).customers;
   if (!c || !c.checks) return "";  // reports from before v6 have no site type
@@ -354,13 +361,17 @@ function render(r, heading) {
       $("div", {class: "verdict"}, $("p", {}, `${r.band_emoji || ""} `, rich(r.verdict)),
         $("p", {class: "meta"}, `${r.final_url || r.url} · ${L.meta(fmtDate(r.checked_at), r.seconds)}`))),
     $("div", {class: "areas"}, ...Object.entries(r.areas || {}).map(([k, a]) => {
-      const pct = Math.round(100 * a.score / a.max);
+      const pct = Math.round(100 * a.score / a.max), lost = a.max - a.score;
+      // A red "Basics 1/7" next to 91/100 looked alarming (@dashadventure0): the colour says how many
+      // of the 100 points the area cost, and the line under the bar says what cost them.
+      const why = (r.issues || []).filter(x => x.area === k).map(x => plain(x.title));
       return $("div", {class: "area"},
         $("div", {class: "row"}, $("span", {}, L.areas[k] || k), $("span", {}, `${a.score}/${a.max}`)),
-        $("div", {class: "bar"}, (() => { const i = $("i"); i.style.width = pct + "%";
-          i.style.background = `var(--${tone(pct)})`; return i; })()));
+        $("div", {class: "bar", role: "img", "aria-label": `${L.areas[k] || k}: ${a.score}/${a.max}`},
+          (() => { const i = $("i"); i.style.width = pct + "%";
+            i.style.background = `var(--${lost >= 10 ? "bad" : lost >= 4 ? "ok" : "good"})`; return i; })()),
+        lost > 0 ? $("div", {class: "lost"}, L.lost(lost, why.slice(0, 2).join(", ") + (why.length > 2 ? ` +${why.length - 2}` : ""))) : "");
     })),
-    // "Basics 1/7" next to 91 overall looked wrong: say what each area is worth.
     $("p", {class: "meta", style: "margin-top:8px"},
       L.weights(Object.entries(r.areas || {}).map(([k, a]) => `${L.areas[k] || k} ${a.max}`).join(" · "))),
     typeRow(r),

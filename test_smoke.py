@@ -523,6 +523,8 @@ class WebApiTests(_FakeBrowserAndLLM):
             self.assertTrue(resp.headers["Content-Type"].startswith("text/html"))
         self.assertIn("no sign-up", page)
         self.assertIn("/sample/bluebottle-report.json", page)
+        # v7 (@dashadventure0): each score bar says how many of the 100 points it cost, and why.
+        self.assertIn("`−${n} of 100", page)
         self.assertIn("/api/check?url=", page)
         # Real visitors are counted for Merry Shipmas (official snippet, a random id per browser).
         self.assertRegex(page, r'<script src="https://app\.merryshipmas\.com/u\.js" data-project="[0-9a-f-]{36}" defer></script>\s*</body>')
