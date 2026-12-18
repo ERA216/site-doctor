@@ -804,9 +804,10 @@ class SiteDoctor:
             self._chosen_kind, sender, host)
         # Your write-up needs only your site: the model writes it while their site loads.
         writeup = asyncio.ensure_future(asyncio.to_thread(write_report, mine, analyze(mine, kind or None), language, 4.5))
-        # Theirs gets what is left, minus ~3 s: its hard stop (+1 s), scoring, saving and sending,
-        # so a comparison answers within ~16 s even when both sites are heavy.
-        left_ms = int((deadline_s - (time.perf_counter() - started) - 3.0) * 1000)
+        # Theirs gets what is left, minus ~4 s: a probe runs ~1.8 s past its budget (Chrome start,
+        # hard stop), then scoring, saving and sending. Two heavy sites answer in ~16.5 s
+        # (gymshark.com vs alphaleteathletics.com took 18.1 s with 3 s kept back).
+        left_ms = int((deadline_s - (time.perf_counter() - started) - 4.0) * 1000)
         theirs: dict | BaseException
         if left_ms < 3500:
             theirs = TimeoutError("no time left for the competitor")
