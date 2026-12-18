@@ -469,13 +469,12 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     const linkPromise = Promise.all(toCheck.map((u) => checkLink(u, ua)));
     // Straight from Chrome, like the phone shot: page.screenshot() first waits for web fonts and a
     // stable frame, which took 2.6 s on a heavy page (bluebottlecoffee.com) and left the phone pass
-    // no time. Never more than ~1.5 s here, so the phone pass keeps its share of the budget.
+    // no time. This takes ~0.1 s on most pages; up to 1.5 s for a busy 3D page, never past the hard stop.
     const dshot = await Promise.race([
       cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 60 }),
-      sleep(Math.max(500, Math.min(1500, remaining() - 3500))).then(() => null),
+      sleep(Math.max(400, Math.min(1500, remaining() + 600))).then(() => null),
     ]).catch(() => null);
     if (dshot?.data) writeFileSync(`${dir}/desktop.jpg`, Buffer.from(dshot.data, "base64"));
-    else await page.screenshot({ path: `${dir}/desktop.jpg`, type: "jpeg", quality: 60, timeout: 800 }).catch(() => {});
     mark("desktopShot");
     // Wrapped: an async function that returns a promise waits for it. The caller decides how
     // long to wait for the link checks.
