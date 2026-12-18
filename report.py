@@ -144,6 +144,56 @@ def looks_commercial(biz: dict) -> bool:
                                      "actions", "searchFirstScreen"))
 
 
+SITE_TYPES = ("local", "shop", "app", "info")
+_LD_TYPES = {
+    "local": {"localbusiness", "restaurant", "cafeorcoffeeshop", "bakery", "barorpub", "foodestablishment",
+              "fastfoodrestaurant", "store", "hotel", "lodgingbusiness", "dentist", "medicalclinic", "physician",
+              "beautysalon", "hairsalon", "dayspa", "healthandbeautybusiness", "autorepair", "automotivebusiness",
+              "professionalservice", "homeandconstructionbusiness", "legalservice", "realestateagent",
+              "sportsactivitylocation", "exerciseGym".lower(), "childcare", "veterinarycare", "florist"},
+    "shop": {"product", "productgroup", "offer", "aggregateoffer", "onlinestore", "onlinebusiness"},
+    "app": {"softwareapplication", "webapplication", "mobileapplication", "softwaresourcecode"},
+    "info": {"blog", "blogposting", "article", "newsarticle", "techarticle", "ngo", "nonprofit",
+             "educationalorganization", "collegeoruniversity", "governmentorganization", "person",
+             "profilepage", "researchproject", "book", "course", "event"},
+}
+
+
+def site_type(data: dict, biz: dict) -> str:
+    """local (café, salon, clinic: calls and visits), shop (sells online: cart and prices),
+    app (software or a service: sign up, download) or info (docs, blog, non-profit, research,
+    portfolio). "" when the signals are too weak: the general advice then applies.
+    Customer advice depends on it: a docs site needs no tap-to-call button."""
+    kinds = biz.get("kinds") or {}
+    pts = dict.fromkeys(SITE_TYPES, 0)
+    ld = {str(t).lower() for t in biz.get("ldTypes") or []}
+    for kind, names in _LD_TYPES.items():
+        if ld & names:
+            pts[kind] += 3
+    # One "Cart" link is often a pizzeria's online ordering; a real shop has several (or Shopify).
+    if (kinds.get("cart") or 0) >= 2:
+        pts["shop"] += 2 + min(kinds["cart"], 3)
+    elif kinds.get("cart"):
+        pts["shop"] += 1
+    pts["local"] += min(kinds.get("local") or 0, 3)
+    pts["app"] += min(kinds.get("app") or 0, 4)
+    pts["info"] += min(kinds.get("info") or 0, 4)
+    if biz.get("tel") or biz.get("phoneText"):
+        pts["local"] += 2
+    if biz.get("chat") and not biz.get("chatWidget"):  # WhatsApp/Telegram links: a business people message
+        pts["local"] += 1
+    if biz.get("price"):
+        pts["shop"] += 1
+        pts["local"] += 1
+    host = urlparse(data.get("finalUrl") or data.get("url") or "").hostname or ""
+    if re.search(r"\.(org|edu|gov|ac\.[a-z]{2}|edu\.[a-z]{2}|gov\.[a-z]{2})$", host):
+        pts["info"] += 2
+    if (biz.get("ogType") or "").lower() in ("article", "blog", "profile", "book"):
+        pts["info"] += 2
+    best = max(SITE_TYPES, key=lambda k: (pts[k], -SITE_TYPES.index(k)))  # ties: local > shop > app > info
+    return best if pts[best] >= 2 else ""
+
+
 def first_screen_drawn(data: dict, biz: dict) -> bool:
     """Has the first screen drawn real content, so a missing action button there is a fact?
     Yes when the whole page was seen, when it has plenty of text, or when the page finished
@@ -167,8 +217,79 @@ def business_signals(data: dict) -> tuple[dict, bool]:
     return (d, False) if rendered(d) else ({}, False)
 
 
-def analyze(data: dict) -> dict:
-    """Score a successful probe result. Returns score, per-area scores, issues and vitals."""
+_SELLING = re.compile(r"\b(buy|order|book|shop|cart|basket|checkout|reserve|quote|hire)|купить|заказ|заброн|запис|корзин|сатып|тапсырыс",
+                      re.IGNORECASE)
+
+_ACTION_WORDS = {
+    "local": ("“Order”, “Book” or “Call”", "Order / Book / Call us"),
+    "shop": ("“Shop”, “Buy” or “Add to cart”", "Shop now / Buy"),
+    "app": ("“Sign up”, “Get started” or “Download”", "Get started / Sign up / Download"),
+}
+
+
+def _typed_customer_issues(issues: list, stype: str, biz: dict, any_contact: bool, sure: bool,
+                           drawn: bool, screen: str, fmt: dict) -> None:
+    """Customer findings for a site whose type we know: only the advice that fits it."""
+    tel, wa = fmt["tel"], fmt["wa"]
+    one_tap = (biz.get("tel") or 0) + (biz.get("chat") or 0) > 0
+    if not any_contact and sure:
+        if stype == "local":
+            issues.append(Issue("customers", 14, "No way to contact you from this page",
+                                "No phone link, chat, email, contact form or contact page link: a visitor who is ready to buy has nowhere to go.",
+                                f'Add a tap-to-call link (`<a href="{tel}">`) and a WhatsApp or Telegram link (`{wa}`).'))
+        elif stype == "shop":
+            issues.append(Issue("customers", 10, "No way to contact you from this page",
+                                "No email, chat, contact form or contact page link: a shopper with a question about an order has nowhere to ask.",
+                                f'Add a contact page or email link (`<a href="mailto:…">`) in the footer, and a chat button (`{wa}`) if you answer messages.'))
+        elif stype == "app":
+            issues.append(Issue("customers", 6, "No way to reach you",
+                                "No email, contact form or contact/support page link: users with a question or a problem have nowhere to go.",
+                                'Add a support email (`<a href="mailto:you@example.com">`) or a Contact / Support link in the footer.'))
+        else:
+            issues.append(Issue("customers", 3, "No contact details",
+                                "There is no email, contact form or contact page link. If visitors may want to reach you (questions, feedback, work), they can't.",
+                                'Add an email link (`<a href="mailto:you@example.com">`) or a link to a contact page in the footer.'))
+    elif stype == "local" and not one_tap and sure:
+        if biz.get("phoneText"):
+            issues.append(Issue("customers", 6, "Phone number can't be tapped",
+                                "Your number is written as plain text, so phone visitors have to copy it by hand; many won't.",
+                                f'Wrap the number in a tap-to-call link (`<a href="{tel}">…</a>`) and add a WhatsApp link (`{wa}`).'))
+        else:
+            issues.append(Issue("customers", 6, "No one-tap call or chat",
+                                "Phone visitors can only reach you through a form, email or another page; most will not bother.",
+                                f'Add a tap-to-call link (`<a href="{tel}">`) or a WhatsApp/Telegram button (`{wa}`).'))
+    elif stype == "shop" and biz.get("phoneText") and not biz.get("tel") and sure:
+        issues.append(Issue("customers", 3, "Phone number can't be tapped",
+                            "Your number is written as plain text, so phone visitors have to copy it by hand.",
+                            f'Wrap the number in a tap-to-call link (`<a href="{tel}">…</a>`).'))
+    if stype in _ACTION_WORDS and drawn and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")):
+        words, buttons = _ACTION_WORDS[stype]
+        seen = [s for s in (biz.get("actionSample") or []) if s]
+        where = f" (found lower down: “{seen[0]}”)" if seen and biz.get("actions") else ""
+        issues.append(Issue("customers", 7 if stype != "app" else 5, f"No action button on the {screen}",
+                            f"Nothing like {words} is visible without scrolling{where}, so visitors don't know what to do next.",
+                            f"Put one clear button ({buttons}) in the top part of the page on phones."))
+    if stype in ("local", "shop") and not biz.get("price") and not biz.get("priceLinks") and sure:
+        example = f" (“{fmt['price']}”)" if fmt["price"] else ""
+        issues.append(Issue("customers", 4, "No prices shown",
+                            "No prices on this page and no link to a menu, price list or shop: visitors who can't see your prices leave to compare elsewhere.",
+                            f"Show a price or a starting price{example} for your main offers, or link to your menu or price list near the top."))
+
+
+# Which customer checks fit each kind of site ("" = the type is unclear: the general checks).
+CUSTOMER_CHECKS = {
+    "local": ("call", "chat", "action_first_screen", "prices"),
+    "shop": ("contact", "action_first_screen", "prices"),
+    "app": ("contact", "action_first_screen"),
+    "info": ("contact",),
+    "": ("contact", "call", "chat", "action_first_screen", "prices"),
+}
+
+
+def analyze(data: dict, site_kind: str | None = None) -> dict:
+    """Score a successful probe result. Returns score, per-area scores, issues and vitals.
+    ``site_kind`` (local / shop / app / info) is the owner's own answer to "what kind of site is
+    it?"; without it the type is detected from the page."""
     d = data.get("desktop") or {}
     m = data.get("mobile") or {}
     seo = data.get("seo") or {}
@@ -177,6 +298,7 @@ def analyze(data: dict) -> dict:
 
     # ---- Customers: can a phone visitor contact you or act right now? ----
     biz, biz_on_phone = business_signals(data)
+    stype = site_kind if site_kind in SITE_TYPES else (site_type(data, biz) if biz else "")
     if biz:
         one_tap = (biz.get("tel") or 0) + (biz.get("chat") or 0) > 0
         any_contact = one_tap or any(biz.get(k) for k in ("mailto", "leadForms", "contactLinks", "phoneText"))
@@ -185,8 +307,15 @@ def analyze(data: dict) -> dict:
         screen = "first phone screen" if biz_on_phone else "first screen"
         fmt = local_formats(data)
         tel, wa = fmt["tel"], fmt["wa"]
-        commercial = looks_commercial(biz)
-        if not any_contact and sure and not commercial:
+        # Type unknown: only real selling signals (prices, a phone, chat, a request form) make the
+        # page a business; a lone "Contact" or "Get started" button does not.
+        commercial = looks_commercial(biz) if stype else (
+            any(biz.get(k) for k in ("price", "tel", "phoneText", "chat", "chatWidget", "leadForms"))
+            or any(_SELLING.search(s or "") for s in biz.get("actionSample") or []))
+        drawn = first_screen_drawn(data, biz)
+        if stype:
+            _typed_customer_issues(issues, stype, biz, any_contact, sure, drawn, screen, fmt)
+        elif not any_contact and sure and not commercial:
             # A page that sells nothing (a project, a blog, a placeholder): no buyer advice.
             issues.append(Issue("customers", 3, "No contact details",
                                 "There is no email, contact form or contact page link. If visitors may want to reach you (questions, feedback, work), they can't.",
@@ -204,15 +333,14 @@ def analyze(data: dict) -> dict:
                                 "Phone visitors can only reach you through a form, email or another page; most will not bother.",
                                 f'Add a tap-to-call link (`<a href="{tel}">`) or a WhatsApp/Telegram button (`{wa}`).'))
         # The first screen counts once it has drawn real content; a half-loaded app is not judged.
-        drawn = first_screen_drawn(data, biz)
-        if commercial and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
+        if not stype and commercial and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) and drawn:
             seen = [s for s in (biz.get("actionSample") or []) if s]
             where = f" (found lower down: “{seen[0]}”)" if seen and biz.get("actions") else ""
             issues.append(Issue("customers", 7, f"No action button on the {screen}",
                                 f"Nothing like “Order”, “Book” or “Call” is visible without scrolling{where}, so visitors don't know what to do next.",
                                 "Put one clear button (Order / Book / Call us) in the top part of the page on phones."))
         # Prices one tap away (a Menu, Prices or Shop link) are fine: a café's home page needn't list them.
-        if commercial and not biz.get("price") and not biz.get("priceLinks") and sure:
+        if not stype and commercial and not biz.get("price") and not biz.get("priceLinks") and sure:
             example = f" (“{fmt['price']}”)" if fmt["price"] else ""
             issues.append(Issue("customers", 4, "No prices shown",
                                 "No prices on this page and no link to a menu, price list or shop: visitors who can't see your prices leave to compare elsewhere.",
@@ -397,6 +525,8 @@ def analyze(data: dict) -> dict:
         "https": bool(seo.get("https")),
         # True = found, False = checked and missing, None = not found but the page was not seen whole.
         "customers": {
+            "site_type": stype, "site_type_auto": site_kind not in SITE_TYPES, "checks": list(CUSTOMER_CHECKS[stype]),
+            "contact": bool(any_contact) or (None if not biz.get("complete", True) else False),
             "call": bool(biz.get("tel")) or (None if not biz.get("complete", True) else False),
             "chat": bool(biz.get("chat")) or (None if not biz.get("complete", True) else False),
             "action_first_screen": bool(biz.get("actionFirstScreen") or biz.get("searchFirstScreen")) or (
@@ -494,6 +624,9 @@ Rules:
 - Findings in the "customers" area (no way to contact, no one-tap call or chat, no action button, no prices) cost the
   owner sales directly: say so plainly. "No contact details" is a mild one: the page sells nothing, so never talk
   about buyers or sales for it.
+- "site_type" says what kind of site it is: local (café, salon, clinic), shop (sells online), app (software or an
+  online service), info (docs, blog, non-profit, research, portfolio) or unknown. Never suggest tap-to-call, WhatsApp,
+  prices or ordering for app or info sites unless a finding asks for it; talk about users or readers there, not buyers.
 - Copy phone numbers, links and prices from the findings exactly: never change the country code or the currency.
 - "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
   line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
@@ -514,6 +647,7 @@ def _compact_facts(data: dict, analysis: dict) -> dict:
         "site": data.get("finalUrl") or data.get("url"),
         "score": analysis["score"],
         "score_band": band(analysis["score"])[1],
+        "site_type": ((analysis.get("vitals") or {}).get("customers") or {}).get("site_type") or "unknown",
         "area_scores": analysis["areas"],
         "vitals": analysis["vitals"],
         "top_findings": [

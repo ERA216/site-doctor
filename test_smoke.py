@@ -433,6 +433,71 @@ class WebApiTests(_FakeBrowserAndLLM):
             self.assertEqual(run("how do I fix the images?")["text"], "Compress the images.")
         self.assertEqual(reports_store.feedback_stats()["down"], 2)
 
+    def test_site_type_advice_and_retune(self) -> None:
+        """v6 (@tatenonara, @almaz): a docs or software site got café advice (tap-to-call,
+        prices). The type is detected, shown, and the owner can name it in one word."""
+        def page(url: str, **biz) -> dict:
+            data = fake_probe(url, good=True)
+            data["mobile"]["biz"] = {"tel": 0, "chat": 0, "mailto": 0, "contactLinks": 1, "leadForms": 0,
+                                     "phoneText": False, "actions": 3, "actionFirstScreen": 0, "price": False,
+                                     "actionSample": ["Donate"], "complete": True, "textLength": 3000,
+                                     "kinds": {"cart": 0, "local": 0, "app": 0, "info": 0}, "ldTypes": [], **biz}
+            return data
+
+        def customers(data: dict, kind: str | None = None) -> list[str]:
+            return [i["title"] for i in report.analyze(data, kind)["issues"] if i["area"] == "customers"]
+
+        docs = page("https://www.python.org", kinds={"cart": 0, "local": 1, "app": 3, "info": 9})
+        self.assertEqual(report.site_type(docs, docs["mobile"]["biz"]), "info")
+        self.assertEqual(customers(docs), [])  # no tap-to-call, no prices for a docs site
+        a = report.analyze(docs)
+        self.assertEqual(a["vitals"]["customers"]["checks"], ["contact"])
+        # A "Contact" button (it opens a form) is a way to reach you (@sonia, imperfectprotocol.ie).
+        research = page("https://www.imperfectprotocol.ie", actionSample=["Contact"], actions=1, contactLinks=1)
+        self.assertEqual(customers(research), [])
+        # One "Cart" link is a pizzeria's ordering, not a shop; several (or Shopify) is a shop.
+        pizza = page("https://pizza.example.com", tel=1, kinds={"cart": 1, "local": 2, "app": 0, "info": 0})
+        self.assertEqual(report.site_type(pizza, pizza["mobile"]["biz"]), "local")
+        store = page("https://store.example.com", price=True, kinds={"cart": 6, "local": 1, "app": 0, "info": 1})
+        self.assertEqual(report.site_type(store, store["mobile"]["biz"]), "shop")
+        tool = page("https://tool.example.com", kinds={"cart": 0, "local": 0, "app": 6, "info": 2}, contactLinks=0)
+        self.assertEqual(customers(tool), ["No way to reach you", "No action button on the first phone screen"])
+        self.assertNotIn("tel:", " ".join(i["fix"] for i in report.analyze(tool)["issues"]))
+        self.assertEqual(report.site_type(page("https://x.example.com"), page("https://x.example.com")["mobile"]["biz"]), "")
+        # The owner's word beats detection: as a local business the same docs site gets the café checks.
+        self.assertEqual(customers(docs, "local"), ["No action button on the first phone screen", "No one-tap call or chat",
+                                                    "No prices shown"])
+        self.assertFalse(report.analyze(docs, "local")["vitals"]["customers"]["site_type_auto"])
+
+        reply = site_doctor.site_type_reply
+        self.assertEqual(reply("shop"), "shop")
+        self.assertEqual(reply("it's a blog"), "info")
+        self.assertEqual(reply("это магазин"), "shop")
+        self.assertEqual(reply("https://python.org docs"), "info")
+        self.assertEqual(reply("Can customers call or order from my site? https://a.com"), "")
+        self.assertEqual(reply("Check https://www.joespizzanyc.com"), "")
+        self.assertEqual(reply("shop or blog"), "")
+
+        # Chat: the report names the type; one word re-tunes it from the same check, and the
+        # next check of that site remembers the choice.
+        doctor = agent.DOCTOR
+        run = lambda text: asyncio.run(doctor.handle(text, sender="agent1typeuser"))  # noqa: E731
+        async def _docs(url: str, budget_ms: int) -> dict:
+            return json.loads(json.dumps(docs))
+
+        with patch.object(doctor, "_probe", side_effect=_docs):
+            first = run("https://www.python.org")["text"]
+            self.assertIn("Advice tuned for **an info site", first)
+            retuned = run("it's a local business")
+            self.assertIn("re-tuned for a local business", retuned["text"])
+            self.assertIn("(your choice)", retuned["text"])
+            self.assertNotIn("Since your last check", retuned["text"])
+            again = run("https://www.python.org")["text"]
+            self.assertIn("Advice tuned for **a local business", again)
+        # The web API takes the type too.
+        _, r, _ = self.call("/api/check", {"url": "https://shop.example.com", "lang": "en", "type": "info"})
+        self.assertEqual((r["vitals"]["customers"]["site_type"], r["vitals"]["customers"]["site_type_auto"]), ("info", False))
+
     def test_serves_screenshots(self) -> None:
         folder = web_api.SHOTS_DIR / "r" / "0123456789abcdef"
         folder.mkdir(parents=True, exist_ok=True)
@@ -615,7 +680,7 @@ class UrlAndScoringTests(unittest.TestCase):
             data = fake_probe(url, good=True)
             data["mobile"]["biz"] = {"tel": 0, "chat": 0, "mailto": 0, "contactLinks": 0, "leadForms": 0,
                                      "phoneText": False, "actions": 2, "actionFirstScreen": 1, "price": False,
-                                     "complete": True, "textLength": 3000, **biz}
+                                     "actionSample": ["Order"], "complete": True, "textLength": 3000, **biz}
             return data
 
         def fixes(data: dict) -> str:
@@ -687,7 +752,7 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertIsNone(a["vitals"]["customers"]["action_first_screen"])
 
         # Sells nothing (no prices, buttons, phone, chat, forms): one mild note, no buyer talk.
-        page = shop("https://example.com", actions=0, actionFirstScreen=0, textLength=150)
+        page = shop("https://example.com", actions=0, actionFirstScreen=0, actionSample=[], textLength=150)
         customers = [i for i in report.analyze(page)["issues"] if i["area"] == "customers"]
         self.assertEqual([i["title"] for i in customers], ["No contact details"])
         self.assertNotIn("buy", customers[0]["detail"])
@@ -790,8 +855,11 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertIn("No action button on the first phone screen", titles)
         self.assertIn("No prices shown", titles)
         self.assertEqual(bad["areas"]["customers"], 0)
-        self.assertEqual(bad["vitals"]["customers"],
-                         {"call": False, "chat": False, "action_first_screen": False, "prices": False})
+        c = bad["vitals"]["customers"]
+        self.assertEqual({k: c[k] for k in ("call", "chat", "action_first_screen", "prices", "contact")},
+                         {"call": False, "chat": False, "action_first_screen": False, "prices": False, "contact": False})
+        self.assertEqual((c["site_type"], c["site_type_auto"], c["checks"]),
+                         ("", True, ["contact", "call", "chat", "action_first_screen", "prices"]))
 
         # A contact form but no phone link or chat: reachable, but not in one tap.
         form_only = fake_probe("https://good.example.com", good=True)
@@ -815,7 +883,8 @@ class UrlAndScoringTests(unittest.TestCase):
         lazy["mobile"]["biz"].update(tel=0, chat=0, contactLinks=0, price=False, complete=False, textLength=500)
         lazy_a = report.analyze(lazy)
         self.assertEqual(lazy_a["score"], 100)
-        self.assertEqual(lazy_a["vitals"]["customers"],
+        lc = lazy_a["vitals"]["customers"]
+        self.assertEqual({k: lc[k] for k in ("call", "chat", "action_first_screen", "prices")},
                          {"call": None, "chat": None, "action_first_screen": True, "prices": None})
 
         # A number written as plain text is found but cannot be tapped.

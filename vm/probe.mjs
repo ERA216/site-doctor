@@ -218,6 +218,11 @@ const BIZ_EVAL = (screenH) => {
   // A page of addresses ("Locations", "Find us", "Адреса") is where a café or shop lists its phones.
   const CONTACT = /contact|kontakt|контакт|связ|байланыс|support|поддержк|feedback|location|find[\s-]?us|visit[\s-]?us|our[\s-]?stores|адрес|мекенжай/;
   const contactLinks = links.filter((a) => CONTACT.test(href(a)) || CONTACT.test((a.textContent || "").toLowerCase()));
+  // A "Contact" button that opens a form or a pop-up is a contact path too (not only links).
+  const contactButtons = [...document.querySelectorAll('button,[role="button"]')].filter((b) => {
+    const t = String(b.innerText || b.getAttribute("aria-label") || "").trim().toLowerCase();
+    return t.length > 1 && t.length < 40 && CONTACT.test(t) && !/donat|support us/.test(t);
+  });
   const leadForms = [...document.querySelectorAll("form")].filter((f) => {
     if (f.getAttribute("role") === "search" || f.querySelector('input[type="search"]')) return false;
     const fields = [...f.querySelectorAll('input[type="tel"],input[type="email"],input[type="text"],input:not([type]),textarea')]
@@ -250,6 +255,36 @@ const BIZ_EVAL = (screenH) => {
   const PRICE_PAGE = /\b(menus?|prices?|pricing|price list|rates|tariffs?|shop|store|catalog(ue)?|products|order online)\b|меню|цен[аыуе]|прайс|тариф|каталог|магазин|баға|мәзір/i;
   const PRICE_HREF = /\/(menus?|prices?|pricing|shop|store|catalog|products|collections)(\/|$|\?|#|\.)/i;
   const priceLinks = links.filter((a) => PRICE_PAGE.test((a.textContent || "").trim().slice(0, 40)) || PRICE_HREF.test(href(a)));
+  // What kind of site is this? Words on links and buttons (and their addresses) plus schema.org
+  // types: the report tunes its customer advice to a local business, a shop, an app or an info site.
+  const KIND_WORDS = {
+    cart: /add to (cart|bag|basket)|buy now|checkout|shopping (cart|bag)|^cart$|^bag$|в корзину|корзин|оформить заказ|себетке/,
+    local: /\bmenus?\b|book a table|reservations?|reserve a table|opening hours|\bhours\b|directions|visit us|find us|locations?|appointments?|order online|order pickup|delivery|меню|забронир|часы работы|адрес|записаться|доставк/,
+    app: /sign ?up|sign ?in|log ?in|get started|start (for )?free|free trial|try (it )?(for )?free|pricing|download|github|request a demo|book a demo|регистрац|войти|скачать|попробовать бесплатно/,
+    info: /donat|\bblog\b|\bnews\b|articles?|research|publications?|\bdocs\b|documentation|tutorials?|community|events|\babout us\b|portfolio|projects|блог|новости|статьи|документац/,
+  };
+  const KIND_HREF = { cart: /\/(cart|basket|checkout)(\/|$|\?|#)/, app: /\/(signup|sign-up|register|login|signin|pricing|download)s?(\/|$|\?|#)/, info: /\/(blog|news|docs|donate)(\/|$|\?|#)/ };
+  const kinds = { cart: 0, local: 0, app: 0, info: 0 };
+  for (const el of clickable.slice(0, 600)) {
+    const t = String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().toLowerCase();
+    const h = el.tagName === "A" ? href(el) : "";
+    for (const k of Object.keys(kinds)) {
+      if ((t.length > 1 && t.length < 40 && KIND_WORDS[k].test(t)) || (KIND_HREF[k] && KIND_HREF[k].test(h))) kinds[k] += 1;
+    }
+  }
+  if (window.Shopify || document.querySelector('[class*="woocommerce" i],[data-shopify],form[action*="/cart"]')) kinds.cart += 3;
+  const ldTypes = [];
+  const addLd = (n) => {
+    if (!n || typeof n !== "object" || ldTypes.length >= 12) return;
+    if (Array.isArray(n)) return n.forEach(addLd);
+    const t = n["@type"];
+    for (const x of Array.isArray(t) ? t : [t]) if (typeof x === "string" && !ldTypes.includes(x)) ldTypes.push(x);
+    if (n["@graph"]) addLd(n["@graph"]);
+  };
+  for (const s of [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0, 10)) {
+    try { addLd(JSON.parse(s.textContent || "")); } catch (e) { /* broken JSON-LD: ignore */ }
+  }
+  const ogType = (document.querySelector('meta[property="og:type"]') || {}).content || "";
   const pick = (els) => els.slice(0, 2).map((el) => String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 30));
   // Anti-bot pages often answer HTTP 200 ("Forbidden … if you are not a bot"): flag them so the
   // site is not scored on a page real visitors never see.
@@ -272,7 +307,8 @@ const BIZ_EVAL = (screenH) => {
   const complete = footer || (document.readyState === "complete" && document.documentElement.scrollHeight <= H * 1.5 && text.trim().length > 200);
   return {
     tel: tel.length, chat: chatLinks.length + (widget ? 1 : 0), chatWidget: widget, mailto: mailto.length,
-    contactLinks: contactLinks.length, leadForms: leadForms.length,
+    contactLinks: contactLinks.length + contactButtons.length, leadForms: leadForms.length,
+    kinds, ldTypes, ogType: String(ogType).slice(0, 40),
     actions: actionEls.length, actionFirstScreen: actionFirst.length, actionSample: pick(actionFirst.length ? actionFirst : actionEls),
     oneTapFirstScreen: oneTapFirst, price: PRICE.test(text), screenHeight: H, textLength: text.trim().length, links: links.length, botWall, phoneText, complete, footer, searchFirstScreen: searchFirst, scrollH: document.documentElement.scrollHeight,
     ready: document.readyState === "complete", priceLinks: priceLinks.length,
@@ -488,6 +524,8 @@ async function contactsBelowFold(mp) {
     const low = await mp.evaluate(BIZ_EVAL, 844);
     for (const k of ["tel", "chat", "mailto", "contactLinks", "leadForms", "actions", "textLength", "links", "priceLinks"]) top[k] = Math.max(top[k] || 0, low[k] || 0);
     for (const k of ["chatWidget", "price", "phoneText", "complete", "footer"]) top[k] = !!(top[k] || low[k]);
+    if (low.kinds) for (const k of Object.keys(low.kinds)) top.kinds[k] = Math.max(top.kinds[k] || 0, low.kinds[k] || 0);
+    for (const t of low.ldTypes || []) if (!top.ldTypes.includes(t) && top.ldTypes.length < 12) top.ldTypes.push(t);
     // Scrolled to the bottom of a fully loaded page: we have seen all of it, footer or not
     // (a pizzeria whose page is one photo and a hidden menu has no contacts anywhere).
     if (low.ready) top.complete = true;

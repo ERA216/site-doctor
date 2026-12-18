@@ -35,6 +35,7 @@ from local_browser import REAPERS, LocalBrowser
 from luxor_browser import BROWSER as LUXOR, BrowserUnavailable
 from report import (
     AREA_MAX,
+    SITE_TYPES,
     analyze,
     band,
     blocked_by_bot_protection,
@@ -90,8 +91,15 @@ LABELS = {
         "score_note": "100 = nothing wrong found. Each problem takes points off, more for what costs you visitors "
                       "or customers. 90+ healthy · 70–89 needs work · 50–69 struggling · below 50 critical.",
         "cust": "Customers", "call": "call", "chat": "chat", "action": "action button on 1st screen", "prices": "prices",
+        "contact": "contact",
         "areas": {"customers": "customers", "speed": "speed", "mobile": "mobile", "errors": "errors",
                   "basics": "basics", "security": "security"},
+        "types": {"local": "a local business (café, salon, clinic)", "shop": "an online shop",
+                  "app": "an app or online service", "info": "an info site (docs, blog, non-profit)"},
+        "type_line": "🏷 Advice tuned for **{name}** ({how}) · wrong? Reply **local**, **shop**, **app** or **info**",
+        "type_auto": "detected", "type_mine": "your choice",
+        "type_unknown": "🏷 Couldn't tell what kind of site this is, so the advice is general · reply **local**, **shop**, **app** or **info** to tune it",
+        "retuned": "Advice re-tuned for {name}, from the same check (nothing was re-measured).",
     },
     "ru": {
         "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "vitals": "Показатели",
@@ -112,8 +120,15 @@ LABELS = {
         "score_note": "100 — проблем не нашли. За каждую проблему снимаем баллы, больше — за то, из-за чего вы теряете "
                       "посетителей и клиентов. 90+ всё хорошо · 70–89 есть что улучшить · 50–69 много проблем · ниже 50 критично.",
         "cust": "Клиенты", "call": "звонок", "chat": "чат", "action": "кнопка действия на 1-м экране", "prices": "цены",
+        "contact": "контакты",
         "areas": {"customers": "клиенты", "speed": "скорость", "mobile": "телефон", "errors": "ошибки",
                   "basics": "основы", "security": "безопасность"},
+        "types": {"local": "местного бизнеса (кафе, салон, клиника)", "shop": "интернет-магазина",
+                  "app": "сервиса или программы", "info": "инфо-сайта (документация, блог, некоммерческий)"},
+        "type_line": "🏷 Советы подобраны для **{name}** ({how}) · не так? Ответьте **бизнес**, **магазин**, **сервис** или **инфо**",
+        "type_auto": "определено автоматически", "type_mine": "ваш выбор",
+        "type_unknown": "🏷 Не понял, что это за сайт, поэтому советы общие · ответьте **бизнес**, **магазин**, **сервис** или **инфо**, чтобы их уточнить",
+        "retuned": "Советы пересчитаны для {name} по той же проверке (заново ничего не измеряли).",
     },
 }
 
@@ -251,8 +266,11 @@ def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
     c = v.get("customers")
     if c:
         mark = lambda ok: "✅" if ok else ("❔" if ok is None else "❌")  # noqa: E731
-        parts.append(f"🤝 {L['cust']}: {L['call']} {mark(c['call'])} · {L['chat']} {mark(c['chat'])} · "
-                     f"{L['action']} {mark(c['action_first_screen'])} · {L['prices']} {mark(c['prices'])}")
+        # Only the checks that fit this kind of site (a docs site is not asked for a call button).
+        names = {"contact": L["contact"], "call": L["call"], "chat": L["chat"],
+                 "action_first_screen": L["action"], "prices": L["prices"]}
+        checks = c.get("checks") or ["call", "chat", "action_first_screen", "prices"]
+        parts.append(f"🤝 {L['cust']}: " + " · ".join(f"{names[k]} {mark(c.get(k))}" for k in checks))
     if v.get("main_content_s") is not None:
         # Measured and estimated numbers are labelled as such, never mixed up.
         # A blank screen or a first paint only gives a lower bound: shown as "≥".
@@ -285,6 +303,42 @@ def _compare_line(cmp: dict, score: int, L: dict) -> str:
     return line
 
 
+def type_line(analysis: dict, L: dict) -> str:
+    """🏷 What kind of site the advice was tuned for, and how to change it."""
+    c = analysis["vitals"].get("customers") or {}
+    stype = c.get("site_type") or ""
+    if not stype:
+        return L["type_unknown"]
+    how = L["type_auto"] if c.get("site_type_auto", True) else L["type_mine"]
+    return L["type_line"].format(name=L["types"][stype], how=how)
+
+
+# The owner's answer to "what kind of site is it?" (a short reply, or a word next to the link).
+TYPE_WORDS = {
+    "local": {"local", "business", "cafe", "café", "restaurant", "salon", "clinic", "bakery", "бизнес", "местный",
+              "локальный", "кафе", "ресторан", "салон", "клиника", "пекарня", "бизнеса"},
+    "shop": {"shop", "store", "ecommerce", "e-commerce", "eshop", "магазин", "интернет-магазин", "дүкен"},
+    "app": {"app", "saas", "software", "service", "tool", "startup", "сервис", "приложение", "программа", "стартап",
+            "қызмет"},
+    "info": {"info", "blog", "docs", "documentation", "nonprofit", "non-profit", "portfolio", "research", "news",
+             "инфо", "блог", "документация", "некоммерческий", "портфолио", "новости"},
+}
+_TYPE_FILLER = {"it", "its", "it's", "is", "a", "an", "my", "this", "site", "website", "type", "as", "the", "check",
+                "this's", "это", "мой", "у", "меня", "сайт", "тип", "как", "проверь", "проверить", "s"}
+
+
+def site_type_reply(text: str) -> str:
+    """local / shop / app / info when the text (without its link) is just the owner naming the
+    kind of site ("shop", "it's a blog", "это магазин"); "" otherwise, so ordinary questions
+    ("can customers order?") never change the type."""
+    text = _SCHEME_URL_RE.sub(" ", text or "")
+    text = _URL_RE.sub(" ", text)
+    words = re.findall(r"[\w'-]+", text.lower())
+    found = {kind for kind, names in TYPE_WORDS.items() for w in words if w in names}
+    rest = [w for w in words if w not in _TYPE_FILLER and not any(w in n for n in TYPE_WORDS.values())]
+    return found.pop() if len(found) == 1 and not rest and len(words) <= 6 else ""
+
+
 def render_report(data: dict, analysis: dict, writeup: dict, language: str, seconds: float,
                   compare: dict | None = None, share_url: str = "", explain_score: bool = True) -> str:
     # The rule-based fallback text is English, so keep the whole reply in one language then.
@@ -304,6 +358,7 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         *([f"_{L['score_note']}_", ""] if explain_score else []),
         f"_{checked} · {seconds:.1f} s_",
         "",
+        *([type_line(analysis, L), ""] if (analysis["vitals"].get("customers") is not None) else []),
         writeup["verdict"],
         "",
         f"**{L['fixes']}**",
@@ -473,14 +528,14 @@ class SiteDoctor:
     def last_report(self, sender: str) -> dict | None:
         return self._last.get(sender)
 
-    def _save_report(self, report: dict, sender: str, previous_id: str | None) -> str:
+    def _save_report(self, report: dict, sender: str, previous_id: str | None, compare: bool = True) -> str:
         """Compare with this person's previous check of the same site (or the report they
         re-check), then save. Adds ``compare`` and ``id`` to the report; returns the public
         link to its page ("" when the host has no public address). Never fails the check."""
         try:
             owner = reports_store.owner_key(sender)
-            prev = reports_store.load(previous_id) if previous_id else None
-            if not prev or prev.get("host") != report.get("host"):
+            prev = reports_store.load(previous_id) if previous_id and compare else None
+            if compare and (not prev or prev.get("host") != report.get("host")):
                 prev = reports_store.last_for(owner, report.get("host", ""))
             cmp = reports_store.compare(prev, report) if prev else None
             if cmp:
@@ -495,7 +550,7 @@ class SiteDoctor:
         return f"{base}/report/{report['id']}" if base else ""
 
     async def check(self, url: str, user_text: str, sender: str, deadline_s: float,
-                    language: str | None = None, previous_id: str | None = None) -> dict:
+                    language: str | None = None, previous_id: str | None = None, kind: str | None = None) -> dict:
         """Check one website. Returns chat markdown in ``text`` and the same result as
         structured data in ``report`` (used by the web API / companion page)."""
         started = time.perf_counter()
@@ -530,10 +585,41 @@ class SiteDoctor:
                     "report": {**base, "status": "blocked", "engine": engine, "http_status": data.get("status"),
                                "message": BLOCKED_PLAIN[lk].format(status=data.get("status") or "?")}}
 
-        analysis = analyze(data)
+        # The owner's own answer to "what kind of site is it?": next to the link, or chosen before.
+        kind = (kind if kind in SITE_TYPES else "") or site_type_reply(user_text) or await asyncio.to_thread(
+            self._chosen_kind, sender, host)
+        return await self._complete(data, url, base, language, sender, started, deadline_s, previous_id, kind)
+
+    def _chosen_kind(self, sender: str, host: str) -> str:
+        """The site type this person picked for this site last time ("" if they never did)."""
+        try:
+            prev = reports_store.last_for(reports_store.owner_key(sender), host.removeprefix("www."))
+        except OSError:
+            return ""
+        c = ((prev or {}).get("vitals") or {}).get("customers") or {}
+        return c.get("site_type") or "" if c.get("site_type_auto") is False else ""
+
+    async def retune(self, last: dict, kind: str, sender: str, language: str) -> dict:
+        """Re-do the advice of the last check for the kind of site the owner named, from the same
+        measurements (no new browser visit, so it takes only the write-up's few seconds)."""
+        started = time.perf_counter()
+        data = last["data"]
+        url = last["url"]
+        host = urlparse(url).hostname or ""
+        base = {"url": url, "host": host.removeprefix("www."), "language": language,
+                "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        LOGGER.info("Re-tune %s as %s", host, kind)
+        return await self._complete(data, url, base, language, sender, started, 12.0, None, kind, retuned=True)
+
+    async def _complete(self, data: dict, url: str, base: dict, language: str, sender: str, started: float,
+                        deadline_s: float, previous_id: str | None, kind: str = "", retuned: bool = False) -> dict:
+        """Score, write up, save and render a successful probe."""
+        host = base["host"]
+        analysis = analyze(data, kind or None)
         llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
         writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
         seconds = time.perf_counter() - started
+        engine = data.get("engine")
         LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s, phone shot %s %s %s cpus=%s links=%s",
                     host, analysis["score"], data.get("elapsedMs"),
                     writeup.get("model"), writeup.get("llm_ms", "-"), seconds,
@@ -566,10 +652,14 @@ class SiteDoctor:
             "model": writeup.get("model", "rules"),
             "seconds": round(seconds, 1),
         }
-        share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id)
+        # A re-tune is not a re-check: comparing it with the original would list dropped advice as "fixed".
+        share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id, not retuned)
         record["id"] = report.get("id")
         text = render_report(data, analysis, writeup, language, seconds,
                              compare=report.get("compare"), share_url=share_url, explain_score=first_report)
+        if retuned:
+            L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
+            text = protect_code(f"_{L['retuned'].format(name=L['types'][kind])}_\n\n") + text
         return {"text": text, "model": writeup.get("model", "rules"), "status": "completed",
                 "engine": engine, "score": analysis["score"], "report": report}
 
@@ -606,6 +696,13 @@ class SiteDoctor:
     async def answer(self, user_text: str, sender: str, history: list[dict] | None) -> dict:
         language = detect_language(user_text)
         last = self.last_report(sender)
+        # "shop" / "это блог" names the kind of site (even right after a 👎): re-tune the advice.
+        kind = site_type_reply(user_text)
+        if last and kind and last.get("data"):
+            last.pop("vote", None)
+            # Keep the reply in the language of the report being re-tuned ("shop" alone says nothing).
+            lang = language if language != "English" else last.get("language", language)
+            return await self.retune(last, kind, sender, lang)
         rated = self._feedback(user_text, sender, last, language)
         if rated:
             return rated

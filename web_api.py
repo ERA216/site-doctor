@@ -38,6 +38,7 @@ from local_browser import SHOTS_DIR
 from luxor_browser import BrowserUnavailable
 import reports_store
 from report import candidate_models
+from report import SITE_TYPES
 from site_doctor import DOCTOR, extract_url
 
 LOGGER = logging.getLogger("site_doctor.web")
@@ -155,7 +156,7 @@ def public_report(report: dict, base_url: str) -> dict:
     return report
 
 
-def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = "") -> tuple[int, dict]:
+def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = "", kind: str = "") -> tuple[int, dict]:
     """Run one website check for the API. Returns (http_status, json_body)."""
     url = extract_url(url_text or "")
     if not url:
@@ -168,7 +169,8 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
         future = asyncio.run_coroutine_threadsafe(
             asyncio.wait_for(
                 DOCTOR.check(url, url_text, f"web:{client}", DEADLINE_S - 0.5, language=language,
-                             previous_id=prev if reports_store.valid_id(prev) else None),
+                             previous_id=prev if reports_store.valid_id(prev) else None,
+                             kind=kind if kind in SITE_TYPES else None),
                 timeout=DEADLINE_S,
             ),
             _checks_loop(),
@@ -250,7 +252,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, reports_store.feedback_stats())
         if path == "/api/check":
             q = parse_qs(parsed.query)
-            return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0], q.get("prev", [""])[0])
+            return self._check(q.get("url", [""])[0], q.get("lang", ["en"])[0], q.get("prev", [""])[0],
+                               q.get("type", [""])[0])
         match = _REPORT_API_RE.match(path)
         if match:
             saved = reports_store.load(match.group(1))
@@ -291,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"status": "error", "error": "bad_json"})
         if path == "/api/feedback":
             return self._feedback(str(body.get("id", "")), str(body.get("vote", "")), str(body.get("note", "")))
-        return self._check(str(body.get("url", "")), str(body.get("lang", "en")), str(body.get("prev", "")))
+        return self._check(str(body.get("url", "")), str(body.get("lang", "en")), str(body.get("prev", "")),
+                           str(body.get("type", "")))
 
     def _feedback(self, report_id: str, vote: str, note: str) -> None:
         client = _client_key(self)
@@ -308,12 +312,12 @@ class Handler(BaseHTTPRequestHandler):
                     f": {line['note'][:200]}" if line["note"] else "")
         return self._json(200, {"status": "ok"})
 
-    def _check(self, url_text: str, lang: str, prev: str = "") -> None:
+    def _check(self, url_text: str, lang: str, prev: str = "", kind: str = "") -> None:
         client = _client_key(self)
         if _rate_limited(client):
             return self._json(429, {"status": "error", "error": "rate_limited",
                                     "message": f"Up to {PER_MINUTE} checks per minute, please wait a bit."})
-        status, payload = run_check(url_text[:500], lang, client, self._base_url(), prev[:20])
+        status, payload = run_check(url_text[:500], lang, client, self._base_url(), prev[:20], kind[:10])
         return self._json(status, payload)
 
 

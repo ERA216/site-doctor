@@ -73,6 +73,9 @@ summary{cursor:pointer;font-weight:600}
 .issue .how{color:var(--muted)}
 code{font:13px/1.4 ui-monospace,Consolas,monospace;background:#eef1f6;color:var(--ink);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
 footer{color:var(--muted);font-size:14px;margin-top:26px}
+.typerow{margin-top:10px;font-size:15px}
+.typerow select{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:8px;max-width:100%}
+.how-list li{margin:4px 0}
 @media (max-width:620px){.shots{grid-template-columns:1fr}.shots figure:last-child{max-width:300px}h1{font-size:25px}}
 </style>
 </head>
@@ -99,6 +102,17 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
 
   <div id="report" aria-live="polite"></div>
 
+  <details class="card" id="how">
+    <summary data-t="howT">How does Site Doctor check a site?</summary>
+    <ol class="how-list">
+      <li data-t="how1">A real Chrome browser opens the page twice: on a desktop screen and on a 390 px phone screen.</li>
+      <li data-t="how2">It measures what visitors get: when the main content appears (Google’s Largest Contentful Paint, good is under 2.5 s), page weight, JavaScript errors, files that fail to load, whether the page fits the phone screen, tap-target and text size, and it opens up to 10 links to find broken ones.</li>
+      <li data-t="how3">It reads the page like a visitor: phone and chat links, contact pages and forms, action buttons on the first screen, prices, plus the title, description, H1 and HTTPS.</li>
+      <li data-t="how4">It works out the kind of site (local business, online shop, app or service, info site) from its buttons, links and schema.org data, and only gives customer advice that fits it.</li>
+      <li data-t="how5">Fixed rules turn the measurements into the score: each problem takes off set points, and the same page always gets the same score. An AI model only writes the plain-language summary; it never sets the score.</li>
+    </ol>
+  </details>
+
   <footer>
     <span data-t="footer">Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.</span>
     <a href="https://asi1.ai/ai/site-doctor" target="_blank" rel="noopener">@site-doctor</a> ·
@@ -119,7 +133,13 @@ const UI = {
        copy: "Copy link", copied: "Copied ✓", recheck: "Re-check now", shareHint: "Send this page to whoever builds your site. Fix, then re-check to see what changed.",
        cmpTitle: "Before → after", since: d => `since the check on ${d}`, fixed: "Fixed", news: "New", still: n => `Still to fix: ${n}`, same: "No change in findings.",
        rateQ: "Was this report useful?", up: "👍 Yes", down: "👎 Not really", noteUp: "What would make it more useful? (optional)",
-       noteDown: "What was wrong or missing? (optional)", send: "Send", thanks: "Thank you! We read every note."},
+       noteDown: "What was wrong or missing? (optional)", send: "Send", thanks: "Thank you! We read every note.",
+       howT: "How does Site Doctor check a site?",
+       how1: "A real Chrome browser opens the page twice: on a desktop screen and on a 390 px phone screen.",
+       how2: "It measures what visitors get: when the main content appears (Google’s Largest Contentful Paint, good is under 2.5 s), page weight, JavaScript errors, files that fail to load, whether the page fits the phone screen, tap-target and text size, and it opens up to 10 links to find broken ones.",
+       how3: "It reads the page like a visitor: phone and chat links, contact pages and forms, action buttons on the first screen, prices, plus the title, description, H1 and HTTPS.",
+       how4: "It works out the kind of site (local business, online shop, app or service, info site) from its buttons, links and schema.org data, and only gives customer advice that fits it.",
+       how5: "Fixed rules turn the measurements into the score: each problem takes off set points, and the same page always gets the same score. An AI model only writes the plain-language summary; it never sets the score."},
   ru: {lead: "Пришлите ссылку на любой сайт. Примерно за 15 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
        try: "Проверить сайт (без регистрации)", check: "Проверить",
        hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
@@ -130,7 +150,13 @@ const UI = {
        copy: "Скопировать ссылку", copied: "Скопировано ✓", recheck: "Перепроверить", shareHint: "Отправьте эту страницу тому, кто делает ваш сайт. Исправьте и перепроверьте, чтобы увидеть, что изменилось.",
        cmpTitle: "Было → стало", since: d => `с проверки ${d}`, fixed: "Исправлено", news: "Новое", still: n => `Осталось исправить: ${n}`, same: "Находки не изменились.",
        rateQ: "Отчёт был полезен?", up: "👍 Да", down: "👎 Не очень", noteUp: "Что сделало бы его полезнее? (необязательно)",
-       noteDown: "Что было не так или чего не хватило? (необязательно)", send: "Отправить", thanks: "Спасибо! Мы читаем каждый отзыв."},
+       noteDown: "Что было не так или чего не хватило? (необязательно)", send: "Отправить", thanks: "Спасибо! Мы читаем каждый отзыв.",
+       howT: "Как Site Doctor проверяет сайт?",
+       how1: "Настоящий браузер Chrome открывает страницу дважды: на экране компьютера и на экране телефона шириной 390 px.",
+       how2: "Он измеряет то, что получают посетители: когда появляется основной контент (метрика Google Largest Contentful Paint, хорошо — до 2,5 с), вес страницы, ошибки JavaScript, незагрузившиеся файлы, помещается ли страница в экран телефона, размер кнопок и текста, и открывает до 10 ссылок, чтобы найти битые.",
+       how3: "Он читает страницу как посетитель: ссылки для звонка и чата, страницы и формы контактов, кнопки действия на первом экране, цены, а также заголовок, описание, H1 и HTTPS.",
+       how4: "По кнопкам, ссылкам и разметке schema.org он определяет тип сайта (местный бизнес, интернет-магазин, сервис или программа, инфо-сайт) и даёт только подходящие ему советы про клиентов.",
+       how5: "Оценку из измерений считают постоянные правила: каждая проблема снимает фиксированное число баллов, и одна и та же страница всегда получает одну и ту же оценку. ИИ только пишет понятный текст и никогда не ставит оценку."},
   kk: {lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 15 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
        try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
        hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
@@ -141,7 +167,13 @@ const UI = {
        copy: "Сілтемені көшіру", copied: "Көшірілді ✓", recheck: "Қайта тексеру", shareHint: "Бұл бетті сайтыңызды жасайтын адамға жіберіңіз. Түзетіп, не өзгергенін көру үшін қайта тексеріңіз.",
        cmpTitle: "Бұрын → қазір", since: d => `${d} тексеруден бері`, fixed: "Түзетілді", news: "Жаңа", still: n => `Әлі түзету керек: ${n}`, same: "Табылғандар өзгерген жоқ.",
        rateQ: "Есеп пайдалы болды ма?", up: "👍 Иә", down: "👎 Онша емес", noteUp: "Оны не пайдалырақ етер еді? (міндетті емес)",
-       noteDown: "Не дұрыс болмады немесе не жетпеді? (міндетті емес)", send: "Жіберу", thanks: "Рақмет! Әр пікірді оқимыз."},
+       noteDown: "Не дұрыс болмады немесе не жетпеді? (міндетті емес)", send: "Жіберу", thanks: "Рақмет! Әр пікірді оқимыз.",
+       howT: "Site Doctor сайтты қалай тексереді?",
+       how1: "Нағыз Chrome браузері бетті екі рет ашады: компьютер экранында және ені 390 px телефон экранында.",
+       how2: "Ол келушілер көретінді өлшейді: негізгі контент қашан пайда болады (Google Largest Contentful Paint, жақсысы — 2,5 с-қа дейін), бет салмағы, JavaScript қателері, жүктелмеген файлдар, бет телефон экранына сыя ма, түймелер мен мәтін өлшемі, және бұзылғандарын табу үшін 10 сілтемеге дейін ашады.",
+       how3: "Ол бетті келуші сияқты оқиды: қоңырау мен чат сілтемелері, байланыс беттері мен формалары, бірінші экрандағы әрекет түймелері, бағалар, сондай-ақ тақырып, сипаттама, H1 және HTTPS.",
+       how4: "Түймелер, сілтемелер және schema.org белгілері бойынша сайт түрін анықтайды (жергілікті бизнес, интернет-дүкен, сервис немесе бағдарлама, ақпараттық сайт) және тек соған сай клиент кеңестерін береді.",
+       how5: "Өлшемдерден бағаны тұрақты ережелер есептейді: әр мәселе белгіленген балл алады, бір бет әрқашан бірдей баға алады. ЖИ тек түсінікті мәтін жазады, бағаны ешқашан қоймайды."},
 };
 // Report labels follow the report's own language.
 const LABELS = {
@@ -153,7 +185,10 @@ const LABELS = {
            weight: "page weight", requests: "requests", fits: "Fits", wide: "Too wide", screen: "on a phone screen",
            errors: "JavaScript errors / failed files", of: "of", broken: "links broken", contact: "ways to call or chat",
            call: "call", chat: "chat", unsure: "Not confirmed", unsureWhy: "call or chat buttons (page still loading)",
-           none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)"}},
+           none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)", reach: "contact details (email, form or contact page)"},
+       typeQ: "Advice tuned for", typeAuto: "detected", typeMine: "your choice", typeUnknown: "general advice (type unclear)",
+       types: {local: "a local business (café, salon, clinic)", shop: "an online shop", app: "an app or online service", info: "an info site (docs, blog, non-profit)"},
+       typeHint: "Wrong type? Pick the right one: the check runs again with advice for it."},
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
        yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
        weights: list => `Разделы весят по-разному, вместе 100 баллов: ${list}. Низкая полоска в маленьком разделе стоит всего несколько баллов.`,
@@ -162,7 +197,10 @@ const LABELS = {
            weight: "вес страницы", requests: "запросов", fits: "Помещается", wide: "Шире экрана", screen: "на экране телефона",
            errors: "ошибки JavaScript / файлы не загрузились", of: "из", broken: "ссылок не работают", contact: "как позвонить или написать",
            call: "звонок", chat: "чат", unsure: "Не подтверждено", unsureWhy: "кнопки звонка и чата (страница ещё грузилась)",
-           none: "Не найдено", yes: "Да", no: "Нет", https: "защищённое соединение (HTTPS)"}},
+           none: "Не найдено", yes: "Да", no: "Нет", https: "защищённое соединение (HTTPS)", reach: "контакты (почта, форма или страница контактов)"},
+       typeQ: "Советы подобраны для", typeAuto: "определено автоматически", typeMine: "ваш выбор", typeUnknown: "общие советы (тип не понятен)",
+       types: {local: "местного бизнеса (кафе, салон, клиника)", shop: "интернет-магазина", app: "сервиса или программы", info: "инфо-сайта (документация, блог, некоммерческий)"},
+       typeHint: "Тип определён неверно? Выберите правильный: проверка пройдёт заново с советами для него."},
   kk: {areas: {customers: "Клиенттер", speed: "Жылдамдық", mobile: "Телефон", errors: "Қателер", basics: "Негіздер", security: "Қауіпсіздік"},
        yours: "Сіздің есебіңіз", locale: "ru-RU", dateStyle: "short", fixes: "Ең маңызды 3 түзету", see: "Келушілер не көреді", desktop: "Компьютер", phone: "Телефон", noPhone: "Телефон скриншоты жоқ: сайт телефонға тым баяу жауап берді.", measurements: "Өлшемдер",
        weights: list => `Бөлімдердің салмағы әртүрлі, барлығы 100 балл: ${list}. Шағын бөлімдегі төмен жолақ бірнеше балл ғана тұрады.`,
@@ -171,7 +209,10 @@ const LABELS = {
            weight: "бет салмағы", requests: "сұраныс", fits: "Сыяды", wide: "Экраннан кең", screen: "телефон экранында",
            errors: "JavaScript қателері / жүктелмеген файлдар", of: "/", broken: "сілтеме жұмыс істемейді", contact: "қоңырау шалу немесе жазу",
            call: "қоңырау", chat: "чат", unsure: "Расталмады", unsureWhy: "қоңырау және чат түймелері (бет әлі жүктелуде)",
-           none: "Табылмады", yes: "Иә", no: "Жоқ", https: "қорғалған байланыс (HTTPS)"}},
+           none: "Табылмады", yes: "Иә", no: "Жоқ", https: "қорғалған байланыс (HTTPS)", reach: "байланыс (пошта, форма немесе байланыс беті)"},
+       typeQ: "Кеңестер мынаған арналған", typeAuto: "автоматты анықталды", typeMine: "сіздің таңдауыңыз", typeUnknown: "жалпы кеңестер (түрі белгісіз)",
+       types: {local: "жергілікті бизнес (кафе, салон, клиника)", shop: "интернет-дүкен", app: "сервис немесе бағдарлама", info: "ақпараттық сайт (құжаттама, блог, коммерциялық емес)"},
+       typeHint: "Түрі қате ме? Дұрысын таңдаңыз: тексеру сол түрге арналған кеңестермен қайта өтеді."},
 };
 const langKey = s => /^(kk|kz|kazakh)/i.test(s || "") ? "kk" : /^(ru|russian)/i.test(s || "") ? "ru" : "en";
 let L = LABELS.en;
@@ -214,7 +255,11 @@ function vitals(v) {
     [`${v.js_errors ?? 0} / ${v.failed_files ?? 0}`, V.errors],
     [`${v.broken_links ?? 0} ${V.of} ${v.links_checked ?? 0}`, V.broken],
     // null = not confirmed (the page had not finished loading), false = checked and missing
-    contact ? [contact, V.contact]
+    // A site that needs no call button, or one reachable another way (a Contact button or page):
+    // say "contact details: yes" rather than "no call or chat" (@sonia read that as "no contact").
+    ((c.checks && !c.checks.includes("call")) || (!contact && c.contact))
+      ? [c.contact ? V.yes : c.contact === null ? V.unsure : V.none, V.reach]
+      : contact ? [contact, V.contact]
       : (c.call === null || c.chat === null) ? [V.unsure, V.unsureWhy]
       : [V.none, V.contact],
     [v.https ? V.yes : V.no, V.https],
@@ -278,6 +323,20 @@ function rateCard(r) {
   return box;
 }
 
+// What kind of site the customer advice was tuned for (testers: a docs site got café advice).
+function typeRow(r) {
+  const c = (r.vitals || {}).customers;
+  if (!c || !c.checks) return "";  // reports from before v6 have no site type
+  const cur = c.site_type || "";
+  const sel = $("select", {"aria-label": L.typeQ},
+    ...(cur ? [] : [$("option", {value: ""}, L.typeUnknown)]),
+    ...Object.entries(L.types).map(([k, name]) => { const o = $("option", {value: k}, name); if (k === cur) o.selected = true; return o; }));
+  sel.addEventListener("change", () => { if (sel.value) runCheck(r.final_url || r.url, langKey(r.language), r.id, null, sel.value); });
+  return $("div", {class: "typerow"}, $("span", {}, `🏷 ${L.typeQ}: `), sel,
+    $("span", {class: "meta"}, ` ${cur ? (c.site_type_auto === false ? L.typeMine : L.typeAuto) : ""}`),
+    $("p", {class: "hint"}, L.typeHint));
+}
+
 function render(r, heading) {
   const box = document.getElementById("report");
   box.replaceChildren();
@@ -304,6 +363,7 @@ function render(r, heading) {
     // "Basics 1/7" next to 91 overall looked wrong: say what each area is worth.
     $("p", {class: "meta", style: "margin-top:8px"},
       L.weights(Object.entries(r.areas || {}).map(([k, a]) => `${L.areas[k] || k} ${a.max}`).join(" · "))),
+    typeRow(r),
     actions(r));
   const fixes = $("section", {class: "card"}, $("h2", {}, L.fixes),
     ...(r.fixes || []).map((f, i) => $("div", {class: "fix"},
@@ -328,13 +388,14 @@ function render(r, heading) {
 const form = document.getElementById("form"), go = document.getElementById("go"), status = document.getElementById("status");
 const langSel = document.getElementById("lang");
 
-async function runCheck(url, lang, prev, button) {
+async function runCheck(url, lang, prev, button, kind) {
   const btns = [go, button].filter(Boolean);
   btns.forEach(b => { b.disabled = true; });
   status.className = "status"; status.textContent = T.checking;
   if (button) status.scrollIntoView({behavior: "smooth", block: "center"});
   try {
-    const q = `url=${encodeURIComponent(url)}&lang=${lang}` + (prev ? `&prev=${encodeURIComponent(prev)}` : "");
+    const q = `url=${encodeURIComponent(url)}&lang=${lang}` + (prev ? `&prev=${encodeURIComponent(prev)}` : "")
+      + (kind ? `&type=${kind}` : "");
     const res = await fetch(`/api/check?${q}`);
     const r = await res.json();
     if (res.ok) {
