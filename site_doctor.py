@@ -800,8 +800,13 @@ class SiteDoctor:
         failed = self._not_measured(mine, url, base, language)
         if failed:
             return failed
-        # Theirs gets what is left, minus ~4.5 s for the write-up and the margin.
-        left_ms = int((deadline_s - (time.perf_counter() - started) - 4.5) * 1000)
+        kind = (kind if kind in SITE_TYPES else "") or site_type_reply(user_text) or await asyncio.to_thread(
+            self._chosen_kind, sender, host)
+        # Your write-up needs only your site: the model writes it while their site loads.
+        writeup = asyncio.ensure_future(asyncio.to_thread(write_report, mine, analyze(mine, kind or None), language, 4.5))
+        # Theirs gets what is left, minus ~3 s: its hard stop (+1 s), scoring, saving and sending,
+        # so a comparison answers within ~16 s even when both sites are heavy.
+        left_ms = int((deadline_s - (time.perf_counter() - started) - 3.0) * 1000)
         theirs: dict | BaseException
         if left_ms < 3500:
             theirs = TimeoutError("no time left for the competitor")
@@ -820,10 +825,9 @@ class SiteDoctor:
         if why:
             LOGGER.info("Rival %s not measured: %s (%s)", rival, why,
                         str(theirs)[:160] if isinstance(theirs, BaseException) else (theirs.get("error") or "")[:160])
-        kind = (kind if kind in SITE_TYPES else "") or site_type_reply(user_text) or await asyncio.to_thread(
-            self._chosen_kind, sender, host)
         return await self._complete(mine, url, base, language, sender, started, deadline_s, None, kind,
-                                    rival=None if why else theirs, rival_name=rival, rival_failed=why)
+                                    rival=None if why else theirs, rival_name=rival, rival_failed=why,
+                                    writeup=await writeup)
 
     def _chosen_kind(self, sender: str, host: str) -> str:
         """The site type this person picked for this site last time ("" if they never did)."""
@@ -851,7 +855,7 @@ class SiteDoctor:
     async def _complete(self, data: dict, url: str, base: dict, language: str, sender: str, started: float,
                         deadline_s: float, previous_id: str | None, kind: str = "", retuned: bool = False,
                         compare: bool = True, rival: dict | None = None, rival_name: str = "",
-                        rival_failed: str = "") -> dict:
+                        rival_failed: str = "", writeup: dict | None = None) -> dict:
         """Score, write up, save and render a successful probe (with a competitor's: compared)."""
         host = base["host"]
         analysis = analyze(data, kind or None)
@@ -865,8 +869,9 @@ class SiteDoctor:
             vs["site_type"] = stype or ""
             LOGGER.info("Compared %s with %s: %s vs %s, they lead in %s", host, rival_name, analysis["score"],
                         vs["rival_score"], ",".join(vs["they_lead"]) or "-")
-        llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
-        writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
+        if writeup is None:  # a comparison has it written already, while the competitor loaded
+            llm_timeout = min(4.5, deadline_s - (time.perf_counter() - started) - 1.0)
+            writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
         seconds = time.perf_counter() - started
         engine = data.get("engine")
         # "via" tells chat (ASI:One) checks from web-page checks when a tester reports odd results.
