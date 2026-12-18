@@ -33,6 +33,9 @@ let finishDesktop = null;  // set by the sequential desktop pass: final byte cou
 const out = { url: target, runId, ok: false, unreachable: false, desktop: {}, mobile: {}, links: {}, seo: {}, timing: {} };
 // When each step ended (ms since start): shows where the time budget went.
 const mark = (name) => { out.timing[name] = elapsed(); };
+// How long Node took to start and load Playwright before the budget clock began (the caller
+// waits for the whole run, so a slow start eats into its margin).
+if (Number(process.env.SD_SPAWN_MS)) out.timing.startup = T0 - Number(process.env.SD_SPAWN_MS);
 let printed = false;
 function emit() {
   if (printed) return;
@@ -56,7 +59,7 @@ setTimeout(() => {
   }
   emit();
   exitAfterFlush();
-}, BUDGET + 2000).unref();
+}, BUDGET + 1000).unref();
 
 if (!/^[a-f0-9]{8,32}$/.test(runId || "") || !/^https?:\/\//i.test(target || "")) {
   out.error = "bad arguments";
@@ -258,17 +261,21 @@ const BIZ_EVAL = (screenH) => {
   // What kind of site is this? Words on links and buttons (and their addresses) plus schema.org
   // types: the report tunes its customer advice to a local business, a shop, an app or an info site.
   const KIND_WORDS = {
-    cart: /add to (cart|bag|basket)|buy now|checkout|shopping (cart|bag)|^cart$|^bag$|в корзину|корзин|оформить заказ|себетке/,
+    // Not a bare "checkout": Stripe sells a product called Checkout. Icon buttons say "3 items in cart".
+    cart: /add to (cart|bag|basket)|buy now|shopping (cart|bag)|items? in (your )?(cart|bag|basket)|(view|open|your|my) (cart|bag|basket)|^(cart|bag|basket)$|в корзину|корзин|оформить заказ|себетке/,
     local: /\bmenus?\b|book a table|reservations?|reserve a table|opening hours|\bhours\b|directions|visit us|find us|locations?|appointments?|order online|order pickup|delivery|меню|забронир|часы работы|адрес|записаться|доставк/,
     app: /sign ?up|sign ?in|log ?in|get started|start (for )?free|free trial|try (it )?(for )?free|pricing|download|github|request a demo|book a demo|регистрац|войти|скачать|попробовать бесплатно/,
     info: /donat|\bblog\b|\bnews\b|articles?|research|publications?|\bdocs\b|documentation|tutorials?|community|events|\babout us\b|portfolio|projects|блог|новости|статьи|документац/,
   };
-  const KIND_HREF = { cart: /\/(cart|basket|checkout)(\/|$|\?|#)/, app: /\/(signup|sign-up|register|login|signin|pricing|download)s?(\/|$|\?|#)/, info: /\/(blog|news|docs|donate)(\/|$|\?|#)/ };
-  const kinds = { cart: 0, local: 0, app: 0, info: 0 };
+  const KIND_HREF = { cart: /\/(cart|basket)(\/|$|\?|#)/, app: /\/(signup|sign-up|register|login|signin|pricing|download)s?(\/|$|\?|#)/, info: /\/(blog|news|docs|donate)(\/|$|\?|#)/ };
+  const kinds = { cart: 0, local: 0, app: 0, info: 0, products: 0 };
+  // Links to single products or collections: a shop lists dozens (gymshark: 300+ on its home page).
+  const PRODUCT_HREF = /\/(products?|collections|catalog|dp|shop)\/[^/?#]{2,}/;
   for (const el of clickable.slice(0, 600)) {
     const t = String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().toLowerCase();
     const h = el.tagName === "A" ? href(el) : "";
-    for (const k of Object.keys(kinds)) {
+    if (h && PRODUCT_HREF.test(h)) kinds.products += 1;
+    for (const k of Object.keys(KIND_WORDS)) {
       if ((t.length > 1 && t.length < 40 && KIND_WORDS[k].test(t)) || (KIND_HREF[k] && KIND_HREF[k].test(h))) kinds[k] += 1;
     }
   }
@@ -391,7 +398,16 @@ async function desktopPass(browser, ua, sharedCtx = null) {
       return null;
     }
     await page.waitForTimeout(200);
-    const d = await page.evaluate(DESKTOP_EVAL);
+    let d;
+    try {
+      d = await page.evaluate(DESKTOP_EVAL);
+    } catch (e) {
+      // The page moved on by itself (a script redirect, amazon.com): read the page it landed on.
+      if (!/context was destroyed|navigat/i.test(String(e?.message))) throw e;
+      await page.waitForLoadState("domcontentloaded", { timeout: Math.max(500, remaining() - 3500) }).catch(() => {});
+      out.finalUrl = page.url();
+      d = await page.evaluate(DESKTOP_EVAL);
+    }
     Object.assign(out.desktop, {
       ttfb: d.ttfb, serverMs: d.serverMs, dcl: d.dcl, load: d.load, lcp: d.lcp, fcp: d.fcp, lcpEl: d.lcpEl, lcpUrl: d.lcpUrl, cls: d.cls,
     });

@@ -15,7 +15,9 @@ import shutil
 import uuid
 from pathlib import Path
 
-from luxor_browser import JSON_MARKER, BrowserUnavailable, parse_probe_output
+import time
+
+from luxor_browser import JSON_MARKER, BrowserUnavailable, ProbeTimeout, parse_probe_output
 
 ROOT = Path(__file__).resolve().parent
 PROBE = ROOT / "vm" / "probe.mjs"
@@ -81,7 +83,8 @@ class LocalBrowser:
         if not self.available:
             raise BrowserUnavailable("no local Chrome/Node/playwright-core found")
         run_id = uuid.uuid4().hex[:16]
-        env = {**os.environ, "SD_CHROME": self.chrome, "SD_WWW": str(SHOTS_DIR / "r")}
+        env = {**os.environ, "SD_CHROME": self.chrome, "SD_WWW": str(SHOTS_DIR / "r"),
+               "SD_SPAWN_MS": str(int(time.time() * 1000))}
         proc = await asyncio.create_subprocess_exec(
             self.node, str(PROBE), url, run_id, str(int(budget_ms)),
             cwd=str(ROOT / "vm"), env=env,
@@ -104,7 +107,7 @@ class LocalBrowser:
             line = await asyncio.wait_for(result_line(), timeout=budget_ms / 1000 + 5)
         except asyncio.TimeoutError as exc:
             proc.kill()
-            raise BrowserUnavailable("local probe timed out") from exc
+            raise ProbeTimeout("local probe timed out") from exc
         reaper = asyncio.get_running_loop().create_task(_reap(proc))
         REAPERS.add(reaper)  # keep a reference until done (asyncio holds tasks only weakly)
         reaper.add_done_callback(REAPERS.discard)

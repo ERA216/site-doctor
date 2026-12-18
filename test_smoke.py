@@ -261,6 +261,19 @@ class SiteDoctorAgentTests(_FakeBrowserAndLLM):
         self.assertIn("does not exist", reply)
         self.assertIn("status: unreachable", reply)
 
+    def test_site_that_runs_out_of_time(self) -> None:
+        """gymshark.com once ran past the time limit: chat said "Temporary Tool Error" and the
+        web page "the browser is warming up". Both were wrong: the site was too slow."""
+        from luxor_browser import ProbeTimeout
+
+        async def _slow(url: str, budget_ms: int) -> dict:
+            raise ProbeTimeout("local probe timed out")
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_slow):
+            reply = self.ask("check https://slow.example.com")
+            self.assertIn("did not finish loading within my time limit", reply)
+            self.assertNotIn("Tool Error", reply)
+
     def test_session_control_frames_extract_empty_text_and_skip_telemetry(self) -> None:
         frames = [
             SimpleNamespace(type="start-session"),
@@ -494,6 +507,21 @@ class WebApiTests(_FakeBrowserAndLLM):
             self.assertNotIn("Since your last check", retuned["text"])
             again = run("https://www.python.org")["text"]
             self.assertIn("Advice tuned for **a local business", again)
+        # A shop shows dozens of product links, its cart icon says "3 items in cart" (gymshark);
+        # a payments service with a product called "Checkout" is not a shop (stripe).
+        gym = page("https://www.gymshark.com", price=True, kinds={"cart": 1, "local": 2, "app": 6, "info": 27, "products": 300})
+        self.assertEqual(report.site_type(gym, gym["mobile"]["biz"]), "shop")
+        pay = page("https://stripe.com", price=True, kinds={"cart": 0, "local": 1, "app": 12, "info": 20, "products": 0})
+        self.assertEqual(report.site_type(pay, pay["mobile"]["biz"]), "app")
+        from luxor_browser import ProbeTimeout
+
+        async def _slow(url: str, budget_ms: int) -> dict:
+            raise ProbeTimeout("local probe timed out")
+
+        with patch.object(doctor, "_probe", side_effect=_slow):
+            status, body, _ = self.call("/api/check", {"url": "https://slow.example.com"})
+        self.assertEqual((status, body["error"]), (504, "site_timeout"))
+        self.assertIn("did not finish loading", body["message"])
         # The web API takes the type too.
         _, r, _ = self.call("/api/check", {"url": "https://shop.example.com", "lang": "en", "type": "info"})
         self.assertEqual((r["vitals"]["customers"]["site_type"], r["vitals"]["customers"]["site_type_auto"]), ("info", False))
@@ -909,6 +937,9 @@ class UrlAndScoringTests(unittest.TestCase):
         blocked = {"status": 498, "seo": {"title": "", "textLength": 120}}
         self.assertTrue(report.blocked_by_bot_protection(blocked))
         self.assertTrue(report.blocked_by_bot_protection({"status": 200, "seo": {"title": "Just a moment..."}}))
+        # amazon.com (AWS WAF): HTTP 202, an untitled script page. A real 202 page with a title is not a wall.
+        self.assertTrue(report.blocked_by_bot_protection({"status": 202, "seo": {"title": "", "textLength": 1100}}))
+        self.assertFalse(report.blocked_by_bot_protection({"status": 202, "seo": {"title": "Shop", "textLength": 900}}))
         self.assertFalse(report.blocked_by_bot_protection({"status": 200, "seo": {"title": "Cafe", "textLength": 9000}}))
 
     def test_language_detection(self) -> None:

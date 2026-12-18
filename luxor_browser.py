@@ -35,6 +35,10 @@ class BrowserUnavailable(RuntimeError):
     """The Luxor browser VM is not ready (still warming up or failed)."""
 
 
+class ProbeTimeout(BrowserUnavailable):
+    """The browser ran but the site did not give a result within the time limit."""
+
+
 def _as_text(data: Any) -> str:
     if data is None:
         return ""

@@ -175,9 +175,17 @@ def site_type(data: dict, biz: dict) -> str:
         pts["shop"] += 2 + min(kinds["cart"], 3)
     elif kinds.get("cart"):
         pts["shop"] += 1
+    products = kinds.get("products") or 0  # links to single products or collections
+    if products >= 30:
+        pts["shop"] += 4
+    elif products >= 8:
+        pts["shop"] += 3
+    elif products >= 3:
+        pts["shop"] += 1
     pts["local"] += min(kinds.get("local") or 0, 3)
-    pts["app"] += min(kinds.get("app") or 0, 4)
-    pts["info"] += min(kinds.get("info") or 0, 4)
+    # Dozens of sign-up / docs links outweigh one phone-number-like line (stripe.com).
+    pts["app"] += min(kinds.get("app") or 0, 4) + ((kinds.get("app") or 0) >= 10)
+    pts["info"] += min(kinds.get("info") or 0, 4) + ((kinds.get("info") or 0) >= 10)
     if biz.get("tel") or biz.get("phoneText"):
         pts["local"] += 2
     if biz.get("chat") and not biz.get("chatWidget"):  # WhatsApp/Telegram links: a business people message
@@ -558,6 +566,9 @@ def blocked_by_bot_protection(data: dict) -> bool:
             w.get("textLength", 0) >= 1500 and not w.get("botWall") for w in walls):
         return True
     status = data.get("status") or 0
+    # AWS WAF (amazon.com) answers a browser it doubts with HTTP 202 and an untitled script page.
+    if status == 202 and not title.strip() and (seo.get("textLength") or 0) < 3000:
+        return True
     return status in _CHALLENGE_STATUS and (seo.get("textLength") or 0) < 3000
 
 

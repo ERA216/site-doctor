@@ -35,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from local_browser import SHOTS_DIR
-from luxor_browser import BrowserUnavailable
+from luxor_browser import BrowserUnavailable, ProbeTimeout
 import reports_store
 from report import candidate_models
 from report import SITE_TYPES
@@ -183,6 +183,12 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
     except (asyncio.TimeoutError, TimeoutError):
         return 504, {"status": "error", "error": "timeout", "url": url,
                      "message": "The website did not finish loading within 15 seconds."}
+    except ProbeTimeout as exc:
+        # The browser worked; the site did not answer in time. Saying "warming up" here was wrong.
+        LOGGER.warning("Probe timed out: %s", exc)
+        return 504, {"status": "error", "error": "site_timeout",
+                     "message": "The site did not finish loading within the time limit. Very slow sites lose most "
+                                "phone visitors too. Try again (a second visit is often faster) or a lighter page."}
     except BrowserUnavailable as exc:
         LOGGER.warning("Browser unavailable: %s", exc)
         return 503, {"status": "error", "error": "browser_unavailable", "message": "The browser is warming up, try again shortly."}

@@ -31,6 +31,7 @@ except ImportError:
 
 from fetch_users_ping import track_shipmas_user
 from llm_client import resolve_llm_config
+from luxor_browser import ProbeTimeout
 from site_doctor import DOCTOR
 
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
@@ -212,7 +213,7 @@ async def handle_user_query(
             latency_ms=int(result.get("latency_ms", 0)),
             status="completed",
         )
-    except asyncio.TimeoutError:
+    except (asyncio.TimeoutError, ProbeTimeout):  # the site, not our browser, ran out of time
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         LOGGER.warning("SLA timeout after %d ms (deadline=%.1fs)", elapsed_ms, deadline)
         return format_structured_reply(
