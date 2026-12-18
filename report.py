@@ -680,7 +680,9 @@ Rules:
   chat apps delete bare HTML tags, which would mangle the fix. Never write the html, head or body tags with angle
   brackets (say "the html tag"): the chat then breaks the whole message.
 - Never invent numbers. Only use numbers that appear in the measurements.
-- If there are fewer than 3 findings, add useful low-effort improvements that fit what you see.
+- If there are fewer than 3 findings, add useful low-effort improvements that fit what you see. Never suggest
+  adding what "vitals.customers" says was found (true): a contact path, a call or chat link, an action button,
+  prices. A 100/100 site with "contact": true was told to "add contact information".
 - Write in the language given in "reply_language". Keep technical terms simple."""
 
 
