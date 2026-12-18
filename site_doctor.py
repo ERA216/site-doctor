@@ -620,8 +620,9 @@ class SiteDoctor:
         writeup = await asyncio.to_thread(write_report, data, analysis, language, llm_timeout)
         seconds = time.perf_counter() - started
         engine = data.get("engine")
-        LOGGER.info("Checked %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s, phone shot %s %s %s cpus=%s links=%s",
-                    host, analysis["score"], data.get("elapsedMs"),
+        # "via" tells chat (ASI:One) checks from web-page checks when a tester reports odd results.
+        LOGGER.info("Checked %s via %s: score %s, browser %s ms, write-up %s (%s ms), total %.1f s, phone shot %s %s %s cpus=%s links=%s",
+                    host, "web" if str(sender).startswith("web:") else "chat", analysis["score"], data.get("elapsedMs"),
                     writeup.get("model"), writeup.get("llm_ms", "-"), seconds,
                     "yes" if data.get("mobileJpeg") or (data.get("shots") or {}).get("mobile") else "no",
                     data.get("timing") or "", (data.get("mobile") or {}).get("hops") or "",
