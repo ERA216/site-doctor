@@ -864,8 +864,19 @@ def attach_points(writeup: dict, analysis: dict) -> dict:
     return writeup
 
 
+# A site with no findings: models wrote "fast, but there are no major issues" whatever the prompt said.
+PASSED = {
+    "Russian": "Сайт прошёл все наши проверки: быстрый, удобен на телефоне и без ошибок.",
+    "Kazakh": "Сайт біздің барлық тексеруден өтті: жылдам, телефонға ыңғайлы және қатесіз.",
+}
+PASSED_EN = "Passed every check: fast, fits a phone and has no errors."
+
+
 def write_report(data: dict, analysis: dict, reply_language: str, timeout: float) -> dict:
-    return attach_points(_write_report(data, analysis, reply_language, timeout), analysis)
+    writeup = attach_points(_write_report(data, analysis, reply_language, timeout), analysis)
+    if not analysis["issues"]:
+        writeup["verdict"] = PASSED.get(reply_language, PASSED_EN)
+    return writeup
 
 
 # ---------------------------------------------------------------- your site against a competitor's
