@@ -142,11 +142,38 @@ def feedback_stats() -> dict:
             "reports": len({x.get("id") for x in latest.values()})}
 
 
+def _memory_file(owner: str) -> Path | None:
+    return data_dir() / "chats" / f"{owner}.json" if re.fullmatch(r"[0-9a-f]{20}", owner or "") else None
+
+
+def save_memory(owner: str, record: dict) -> None:
+    """Keep a person's last check (measurements, findings, write-up) on disk, so that a reply
+    such as "shop", "details" or a question still finds it after the agent restarts."""
+    file = _memory_file(owner)
+    if not file:
+        return
+    file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(file)
+
+
+def load_memory(owner: str) -> dict | None:
+    file = _memory_file(owner)
+    try:
+        record = json.loads(file.read_text(encoding="utf-8")) if file else None
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or time.time() - float(record.get("ts") or 0) > KEEP_DAYS * 86400:
+        return None
+    return record
+
+
 def cleanup(now: float | None = None) -> int:
-    """Delete reports older than KEEP_DAYS; returns how many were removed."""
+    """Delete reports and chat memories older than KEEP_DAYS; returns how many were removed."""
     cutoff = (now or time.time()) - KEEP_DAYS * 86400
     removed = 0
-    for file in reports_dir().glob("*.json"):
+    for file in [*reports_dir().glob("*.json"), *(data_dir() / "chats").glob("*.json")]:
         try:
             if file.name != "index.json" and file.stat().st_mtime < cutoff:
                 file.unlink()

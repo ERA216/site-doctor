@@ -529,7 +529,13 @@ class SiteDoctor:
             self._last.popitem(last=False)
 
     def last_report(self, sender: str) -> dict | None:
-        return self._last.get(sender)
+        record = self._last.get(sender)
+        if record is None:
+            # After a restart (every deploy) the memory is empty: read the copy kept on disk.
+            record = reports_store.load_memory(reports_store.owner_key(sender))
+            if record is not None:
+                self._remember(sender, record)
+        return record
 
     def _save_report(self, report: dict, sender: str, previous_id: str | None, compare: bool = True) -> str:
         """Compare with this person's previous check of the same site (or the report they
@@ -659,6 +665,10 @@ class SiteDoctor:
         # A re-tune is not a re-check: comparing it with the original would list dropped advice as "fixed".
         share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id, not retuned)
         record["id"] = report.get("id")
+        try:
+            await asyncio.to_thread(reports_store.save_memory, reports_store.owner_key(sender), record)
+        except (OSError, TypeError, ValueError) as exc:
+            LOGGER.warning("Chat memory not saved: %s", str(exc)[:160])
         text = render_report(data, analysis, writeup, language, seconds,
                              compare=report.get("compare"), share_url=share_url, explain_score=first_report)
         if retuned:
@@ -734,7 +744,10 @@ class SiteDoctor:
                 "You are Site Doctor, a friendly website QA expert for small business owners. "
                 "Answer the user's question about the website check below in at most 120 words, "
                 f"in {language}. Use only these real measurements; never invent numbers. "
-                "If they ask how to fix something, give concrete steps. Put any HTML or code in backticks.\n\n"
+                "If they ask how to fix something, give concrete steps. Put any HTML or code in backticks. "
+                "You cannot change settings or re-run the check yourself: never say you switched or updated "
+                "anything. If they say what kind of site it is, ask them to reply with one word: "
+                "local, shop, app or info.\n\n"
                 "CHECK RESULT:\n" + json.dumps(context, ensure_ascii=False)
             )
             result = await asyncio.to_thread(llm_text, system, user_text, 9.0, history)

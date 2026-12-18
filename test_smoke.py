@@ -511,6 +511,11 @@ class WebApiTests(_FakeBrowserAndLLM):
             mentioned = run("@site-doctor info")["text"]
             self.assertIn("re-tuned for an info site", mentioned)
             self.assertIn("Thank", run("@site-doctor 👍")["text"])
+            # A deploy restarts the agent and empties its memory: the last check is read from disk.
+            doctor._last.clear()
+            after_restart = run("@site-doctor shop")["text"]
+            self.assertIn("re-tuned for an online shop", after_restart)
+            self.assertEqual(len(self.probed), 0)  # no new browser visit for a re-tune
         # A shop shows dozens of product links, its cart icon says "3 items in cart" (gymshark);
         # a payments service with a product called "Checkout" is not a shop (stripe).
         gym = page("https://www.gymshark.com", price=True, kinds={"cart": 1, "local": 2, "app": 6, "info": 27, "products": 300})
