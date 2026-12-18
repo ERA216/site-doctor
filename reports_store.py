@@ -93,12 +93,19 @@ def compare(previous: dict, current: dict) -> dict | None:
         return None
     before = {_issue_key(i): i for i in previous.get("issues") or []}
     after = {_issue_key(i): i for i in current.get("issues") or []}
+    gone = [k for k in before if k not in after]
+    # A customer finding that is gone only because this time the page had not finished loading
+    # (its signals read "not confirmed") was not fixed: "78 -> 95, 3 fixed" would be untrue.
+    cust = ((current.get("vitals") or {}).get("customers") or {})
+    unsure = any(cust.get(c) is None for c in cust.get("checks") or [])
+    unconfirmed = [k for k in gone if unsure and before[k].get("area") == "customers"]
     return {
         "previous_id": previous.get("id"),
         "previous_score": previous.get("score"),
         "previous_checked_at": previous.get("checked_at"),
         "delta": (current.get("score") or 0) - (previous.get("score") or 0),
-        "fixed": [before[k]["title"] for k in before if k not in after],
+        "fixed": [before[k]["title"] for k in gone if k not in unconfirmed],
+        "unconfirmed": [before[k]["title"] for k in unconfirmed],
         "new": [after[k]["title"] for k in after if k not in before],
         "still": len([k for k in after if k in before]),
     }

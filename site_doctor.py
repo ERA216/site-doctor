@@ -80,6 +80,7 @@ LABELS = {
         "shots": "Screenshots", "m_shot": "📱 phone", "d_shot": "🖥 desktop",
         "m_shot_none": "📱 no phone screenshot: the site answered the phone too slowly",
         "since": "Since your last check", "fixed": "fixed", "new": "new",
+        "unconfirmed": "not confirmed this time (the page was still loading)",
         "share": "🔗 [Your report as a page]({url}): send it to whoever builds your site, re-check it after the fixes",
         "checked_luxor": "Checked live in Chrome on a Luxor cloud VM · desktop + phone-sized screen (390 px)",
         "checked_local": "Checked live in Chrome · desktop + phone-sized screen (390 px)",
@@ -111,6 +112,7 @@ LABELS = {
         "shots": "Скриншоты", "m_shot": "📱 телефон", "d_shot": "🖥 компьютер",
         "m_shot_none": "📱 снимка телефона нет: сайт слишком долго отвечал телефону",
         "since": "С прошлой проверки", "fixed": "исправлено", "new": "новое",
+        "unconfirmed": "в этот раз не подтверждено (страница ещё грузилась)",
         "share": "🔗 [Отчёт отдельной страницей]({url}): отправьте тому, кто делает ваш сайт, и перепроверьте после исправлений",
         "checked_luxor": "Проверено вживую в Chrome в облачной VM Luxor · компьютер + экран телефона (390 px)",
         "checked_local": "Проверено вживую в Chrome · компьютер + экран телефона (390 px)",
@@ -304,6 +306,8 @@ def _compare_line(cmp: dict, score: int, L: dict) -> str:
         line += f" · ✅ {L['fixed']}: " + "; ".join(cmp["fixed"][:3])
     if cmp.get("new"):
         line += f" · ⚠️ {L['new']}: " + "; ".join(cmp["new"][:3])
+    if cmp.get("unconfirmed"):
+        line += f" · ❔ {L['unconfirmed']}: " + "; ".join(cmp["unconfirmed"][:3])
     return line
 
 

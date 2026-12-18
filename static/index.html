@@ -138,7 +138,7 @@ const UI = {
        offline: "Could not reach Site Doctor, please try again.", sample: "Sample report: a real check of bluebottlecoffee.com",
        shared: "Report", notFound: "This report does not exist or has expired. Check the site again below.",
        copy: "Copy link", copied: "Copied ✓", recheck: "Re-check now", shareHint: "Send this page to whoever builds your site. Fix, then re-check to see what changed.",
-       cmpTitle: "Before → after", since: d => `since the check on ${d}`, fixed: "Fixed", news: "New", still: n => `Still to fix: ${n}`, same: "No change in findings.",
+       cmpTitle: "Before → after", since: d => `since the check on ${d}`, fixed: "Fixed", news: "New", unsure: "Not confirmed this time (the page was still loading)", still: n => `Still to fix: ${n}`, same: "No change in findings.",
        rateQ: "Was this report useful?", up: "👍 Yes", down: "👎 Not really", noteUp: "What would make it more useful? (optional)",
        noteDown: "What was wrong or missing? (optional)", send: "Send", thanks: "Thank you! We read every note.",
        howT: "How does Site Doctor check a site?",
@@ -155,7 +155,7 @@ const UI = {
        offline: "Не удалось связаться с Site Doctor, попробуйте ещё раз.", sample: "Пример отчёта: настоящая проверка bluebottlecoffee.com",
        shared: "Отчёт", notFound: "Такого отчёта нет или срок его хранения истёк. Проверьте сайт заново ниже.",
        copy: "Скопировать ссылку", copied: "Скопировано ✓", recheck: "Перепроверить", shareHint: "Отправьте эту страницу тому, кто делает ваш сайт. Исправьте и перепроверьте, чтобы увидеть, что изменилось.",
-       cmpTitle: "Было → стало", since: d => `с проверки ${d}`, fixed: "Исправлено", news: "Новое", still: n => `Осталось исправить: ${n}`, same: "Находки не изменились.",
+       cmpTitle: "Было → стало", since: d => `с проверки ${d}`, fixed: "Исправлено", news: "Новое", unsure: "В этот раз не подтверждено (страница ещё грузилась)", still: n => `Осталось исправить: ${n}`, same: "Находки не изменились.",
        rateQ: "Отчёт был полезен?", up: "👍 Да", down: "👎 Не очень", noteUp: "Что сделало бы его полезнее? (необязательно)",
        noteDown: "Что было не так или чего не хватило? (необязательно)", send: "Отправить", thanks: "Спасибо! Мы читаем каждый отзыв.",
        howT: "Как Site Doctor проверяет сайт?",
@@ -172,7 +172,7 @@ const UI = {
        offline: "Site Doctor-ға қосылу мүмкін болмады, қайта көріңіз.", sample: "Үлгі есеп: bluebottlecoffee.com сайтының нақты тексерісі",
        shared: "Есеп", notFound: "Мұндай есеп жоқ немесе сақталу мерзімі өтіп кеткен. Сайтты төменде қайта тексеріңіз.",
        copy: "Сілтемені көшіру", copied: "Көшірілді ✓", recheck: "Қайта тексеру", shareHint: "Бұл бетті сайтыңызды жасайтын адамға жіберіңіз. Түзетіп, не өзгергенін көру үшін қайта тексеріңіз.",
-       cmpTitle: "Бұрын → қазір", since: d => `${d} тексеруден бері`, fixed: "Түзетілді", news: "Жаңа", still: n => `Әлі түзету керек: ${n}`, same: "Табылғандар өзгерген жоқ.",
+       cmpTitle: "Бұрын → қазір", since: d => `${d} тексеруден бері`, fixed: "Түзетілді", news: "Жаңа", unsure: "Бұл жолы расталмады (бет әлі жүктелуде)", still: n => `Әлі түзету керек: ${n}`, same: "Табылғандар өзгерген жоқ.",
        rateQ: "Есеп пайдалы болды ма?", up: "👍 Иә", down: "👎 Онша емес", noteUp: "Оны не пайдалырақ етер еді? (міндетті емес)",
        noteDown: "Не дұрыс болмады немесе не жетпеді? (міндетті емес)", send: "Жіберу", thanks: "Рақмет! Әр пікірді оқимыз.",
        howT: "Site Doctor сайтты қалай тексереді?",
@@ -299,7 +299,7 @@ function compareCard(c, score) {
     $("h2", {}, T.cmpTitle),
     $("p", {}, $("span", {class: `delta ${d > 0 ? "good" : d < 0 ? "bad" : ""}`}, `${c.previous_score} → ${score} (${d > 0 ? "+" : ""}${d})`),
       " ", $("span", {class: "meta"}, T.since(fmtDate(c.previous_checked_at)))),
-    ...list(`✅ ${T.fixed}`, c.fixed), ...list(`⚠️ ${T.news}`, c.new),
+    ...list(`✅ ${T.fixed}`, c.fixed), ...list(`⚠️ ${T.news}`, c.new), ...list(`❔ ${T.unsure}`, c.unconfirmed),
     $("p", {class: "meta"}, (c.fixed || []).length || (c.new || []).length ? T.still(c.still ?? 0) : T.same));
 }
 

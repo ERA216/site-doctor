@@ -569,6 +569,17 @@ class WebApiTests(_FakeBrowserAndLLM):
         cafe["desktop"]["biz"] = {"canvasFirstScreen": 0.9}
         self.assertEqual(report.site_type(cafe, cafe["mobile"]["biz"]), "local")
 
+        # A re-check whose page had not finished loading cannot confirm the customer findings are gone:
+        # "78 -> 95, 3 fixed" was untrue (joespizzanyc.com on a slow afternoon).
+        before = {"status": "completed", "host": "p.com", "score": 78, "issues": [
+            {"area": "customers", "title": "No prices shown"}, {"area": "basics", "title": "No H1"}]}
+        after = {"status": "completed", "host": "p.com", "score": 95, "issues": [], "vitals": {"customers": {
+            "checks": ["call", "prices"], "call": None, "prices": None}}}
+        cmp = reports_store.compare(before, after)
+        self.assertEqual((cmp["fixed"], cmp["unconfirmed"]), (["No H1"], ["No prices shown"]))
+        after["vitals"]["customers"].update(call=True, prices=True)
+        self.assertEqual(reports_store.compare(before, after)["fixed"], ["No prices shown", "No H1"])
+
     def test_serves_screenshots(self) -> None:
         folder = web_api.SHOTS_DIR / "r" / "0123456789abcdef"
         folder.mkdir(parents=True, exist_ok=True)
