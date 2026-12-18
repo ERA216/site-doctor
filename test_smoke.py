@@ -507,6 +507,10 @@ class WebApiTests(_FakeBrowserAndLLM):
             self.assertNotIn("Since your last check", retuned["text"])
             again = run("https://www.python.org")["text"]
             self.assertIn("Advice tuned for **a local business", again)
+            # In ASI:One the text arrives with the mention: "@site-doctor info" must still re-tune.
+            mentioned = run("@site-doctor info")["text"]
+            self.assertIn("re-tuned for an info site", mentioned)
+            self.assertIn("Thank", run("@site-doctor 👍")["text"])
         # A shop shows dozens of product links, its cart icon says "3 items in cart" (gymshark);
         # a payments service with a product called "Checkout" is not a shop (stripe).
         gym = page("https://www.gymshark.com", price=True, kinds={"cart": 1, "local": 2, "app": 6, "info": 27, "products": 300})

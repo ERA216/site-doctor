@@ -465,6 +465,9 @@ DETAIL_WORDS = {"details", "detail", "more", "all", "full", "подробнее"
 _MAX_MEMORY = 256
 
 
+_MENTION = re.compile(r"(?:^|(?<=\s))@[A-Za-z0-9][\w.-]*")
+
+
 class SiteDoctor:
     def __init__(self) -> None:
         self.mode = os.getenv("BROWSER_BACKEND", "auto").strip().lower() or "auto"
@@ -741,6 +744,9 @@ class SiteDoctor:
     async def handle(self, user_text: str, *, sender: str, history: list[dict] | None = None,
                      deadline_s: float = 15.0) -> dict:
         started = time.perf_counter()
+        # ASI:One sends "@site-doctor it's a shop": drop @mentions so one-word replies (a site type,
+        # 👍, "details") are recognised. An e-mail (info@shop.com) has no space before its @ and stays.
+        user_text = _MENTION.sub(" ", user_text).strip() or user_text
         url = extract_url(user_text)
         if url:
             result = await self.check(url, user_text, sender, deadline_s)
