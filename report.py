@@ -683,6 +683,8 @@ Rules:
 - Never invent numbers. Only use numbers that appear in the measurements.
 - Never suggest adding what "vitals.customers" says was found (true): a contact path, a call or chat link, an
   action button, prices.
+- Call a banner a cookie or consent banner only if its text says cookies, consent or privacy; otherwise just
+  "a banner" (a hackathon statistics banner was called a cookie banner).
 - With no findings at all, the verdict says plainly that the site passed every check and names what is good
   (fast, fits a phone, no errors, a clear next step), with no "but".
 - Write in the language given in "reply_language". Keep technical terms simple."""
