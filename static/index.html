@@ -220,6 +220,7 @@ const LABELS = {
        impact: {high: "high impact", medium: "medium impact", low: "low impact"}, pts: n => `−${n} of 100`,
        fixOrder: "In order of the points each one costs. Fix one and re-check: the score goes up by up to that much.",
        rtT: name => `Advice re-tuned for ${name}`, rtSame: "Same measurements, the site was not opened again: only the customer advice changed.",
+       rtRival: (name, a, b) => `${name} re-scored by the same rules: ${a} → ${b}`,
        rtAdded: "Now asked", rtDropped: "No longer asked", rtNone: "This type asks the same customer questions, so the advice stayed the same.",
        vs: {title: (a, b) => `🆚 ${a} vs ${b}`, you: "You", gapThey: n => `they lead by ${n}`, gapYou: n => `you lead by ${n}`, tie: "level",
             yours: "Yours", rows: {speed_est: "📱 Main content on a 4G phone", speed_dc: "⚡ Main content (fast connection)",
@@ -253,6 +254,7 @@ const LABELS = {
        impact: {high: "сильно влияет", medium: "влияет средне", low: "мелочь"}, pts: n => `−${n} из 100`,
        fixOrder: "По порядку баллов, которые стоит каждое. Исправьте и перепроверьте: оценка вырастет на столько же или чуть меньше.",
        rtT: name => `Советы перенастроены для ${name}`, rtSame: "Те же замеры, сайт заново не открывали: поменялись только советы про клиентов.",
+       rtRival: (name, a, b) => `${name} пересчитан по тем же правилам: ${a} → ${b}`,
        rtAdded: "Теперь проверяем", rtDropped: "Больше не требуем", rtNone: "Для этого типа вопросы о клиентах те же, поэтому советы не изменились.",
        vs: {title: (a, b) => `🆚 ${a} против ${b}`, you: "Вы", gapThey: n => `они впереди на ${n}`, gapYou: n => `вы впереди на ${n}`, tie: "поровну",
             yours: "Ваш", rows: {speed_est: "📱 Основной контент на телефоне с 4G", speed_dc: "⚡ Основной контент (быстрый интернет)",
@@ -286,6 +288,7 @@ const LABELS = {
        impact: {high: "әсері жоғары", medium: "әсері орташа", low: "әсері аз"}, pts: n => `100-ден −${n}`,
        fixOrder: "Әрқайсысы алатын балл ретімен. Түзетіп, қайта тексеріңіз: баға сонша немесе сәл аз өседі.",
        rtT: name => `Кеңестер қайта бапталды: ${name}`, rtSame: "Өлшемдер сол, сайт қайта ашылмады: тек клиенттер туралы кеңестер өзгерді.",
+       rtRival: (name, a, b) => `${name} сол ережелермен қайта бағаланды: ${a} → ${b}`,
        rtAdded: "Енді тексереміз", rtDropped: "Енді талап етпейміз", rtNone: "Бұл түр үшін клиент сұрақтары бірдей, сондықтан кеңестер өзгерген жоқ.",
        vs: {title: (a, b) => `🆚 ${a} және ${b}`, you: "Сіз", gapThey: n => `олар ${n} балл алда`, gapYou: n => `сіз ${n} балл алдасыз`, tie: "тең",
             yours: "Сіздікі", rows: {speed_est: "📱 4G телефонда негізгі контент", speed_dc: "⚡ Негізгі контент (жылдам интернет)",
@@ -477,6 +480,8 @@ function retuneCard(prev, r) {
   return $("section", {class: "card retune"},
     $("h2", {}, `🏷 ${L.rtT(L.types[kind] || kind)}`),
     $("p", {}, $("span", {class: "delta"}, `${prev.score} → ${r.score}`), " ", $("span", {class: "meta"}, L.rtSame)),
+    // A comparison is re-scored on both sides: say so, or the rival's new score looks like a glitch (@li-ning).
+    prev.versus && r.versus ? $("p", {}, `🆚 ${L.rtRival(r.versus.rival, prev.versus.rival_score, r.versus.rival_score)}`) : "",
     ...list(`➕ ${L.rtAdded}`, added), ...list(`➖ ${L.rtDropped}`, dropped),
     added.length || dropped.length ? "" : $("p", {class: "meta"}, L.rtNone));
 }

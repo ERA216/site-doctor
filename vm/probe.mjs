@@ -246,7 +246,34 @@ const BIZ_EVAL = (screenH) => {
     const t = String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim();
     return t.length > 1 && t.length < 40 && ACTION.test(t);
   });
-  const actionFirst = actionEls.filter(firstScreen);
+  // A primary call to action is a big filled button on the first screen, whatever its words
+  // ("Play now with RelayPost", "See the menu"): @li-ning's page had one and was told it had none.
+  // Cookie/consent, menu and "skip to content" buttons are not calls to action, nor is anything in
+  // the site's top bar or navigation (the logo, menus); a header inside the page body (a hero) counts.
+  const NOT_CTA = /cookie|accept|agree|consent|reject|decline|dismiss|got it|^ok$|allow|close|menu|language|settings|skip to|принять|соглас|закрыть|отклон|настро|перейти к/i;
+  const inTopBar = (el) => {
+    if (el.closest('nav,[role="navigation"]')) return true;
+    const h = el.closest('header,[role="banner"]');
+    return !!h && !h.parentElement?.closest("main,article,section");
+  };
+  const homeLink = (el) => el.tagName === "A" && /^(\/|#|\.\/|index\.html?)?$/.test(href(el).replace(location.origin.toLowerCase(), ""));
+  const clear = (b) => !b || b === "transparent" || /^rgba\([^)]*,\s*0\)$/.test(b);
+  const bgBehind = (n) => {
+    for (; n; n = n.parentElement) { const b = getComputedStyle(n).backgroundColor; if (!clear(b)) return b; }
+    return "rgb(255, 255, 255)";
+  };
+  const filled = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    return (!clear(cs.backgroundColor) && cs.backgroundColor !== bgBehind(el.parentElement)) || cs.backgroundImage.includes("gradient");
+  };
+  const ctaFirst = clickable.filter((el) => {
+    const t = String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim();
+    if (t.length < 2 || t.length > 40 || NOT_CTA.test(t) || inTopBar(el) || homeLink(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 96 && r.height >= 32 && firstScreen(el) && (filled(el) || filled(el.firstElementChild));
+  });
+  const actionFirst = [...new Set([...actionEls.filter(firstScreen), ...ctaFirst])];
   // For shops and marketplaces a visible search box is the next step too.
   const searchFirst = [...document.querySelectorAll('input[type="search"],form[role="search"] input,input[name*="search" i],input[name="q"],input[placeholder*="search" i],input[placeholder*="поиск" i],input[placeholder*="найти" i],input[placeholder*="иска" i],input[aria-label*="search" i],input[aria-label*="поиск" i],input[placeholder*="іздеу" i]')]
     .some(firstScreen);
@@ -329,7 +356,7 @@ const BIZ_EVAL = (screenH) => {
     kinds, ldTypes, ogType: String(ogType).slice(0, 40),
     actions: actionEls.length, actionFirstScreen: actionFirst.length, actionSample: pick(actionFirst.length ? actionFirst : actionEls),
     oneTapFirstScreen: oneTapFirst, price: PRICE.test(text), screenHeight: H, textLength: text.trim().length, links: links.length, botWall, phoneText, complete, footer, searchFirstScreen: searchFirst, scrollH: document.documentElement.scrollHeight,
-    ready: document.readyState === "complete", priceLinks: priceLinks.length,
+    ready: document.readyState === "complete", priceLinks: priceLinks.length, ctaFirstScreen: ctaFirst.length,
   };
 };
 
