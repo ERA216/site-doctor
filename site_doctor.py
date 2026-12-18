@@ -87,6 +87,8 @@ LABELS = {
         "bands": {"healthy": "healthy", "needs work": "needs work", "struggling": "struggling", "critical": "critical"},
         "details_title": "All findings", "no_issues": "No problems found — nice work!",
         "fix_label": "Fix",
+        "fix_points": "−{n} of 100, {impact}",
+        "impact": {"high": "high impact", "medium": "medium impact", "low": "low impact"},
         "phone_est": "on a 4G phone (estimate)", "dc": "measured from our data centre",
         "score_note": "100 = nothing wrong found. Each problem takes points off, more for what costs you visitors "
                       "or customers. 90+ healthy · 70–89 needs work · 50–69 struggling · below 50 critical.",
@@ -116,6 +118,8 @@ LABELS = {
         "bands": {"healthy": "всё хорошо", "needs work": "есть что улучшить", "struggling": "много проблем", "critical": "критично"},
         "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
         "fix_label": "Как исправить",
+        "fix_points": "−{n} из 100, {impact}",
+        "impact": {"high": "сильно влияет", "medium": "влияет средне", "low": "мелочь"},
         "phone_est": "на телефоне с 4G (оценка)", "dc": "замер из дата-центра",
         "score_note": "100 — проблем не нашли. За каждую проблему снимаем баллы, больше — за то, из-за чего вы теряете "
                       "посетителей и клиентов. 90+ всё хорошо · 70–89 есть что улучшить · 50–69 много проблем · ниже 50 критично.",
@@ -136,7 +140,7 @@ HELP = {
     "en": (
         "### 🩺 Site Doctor\n\n"
         "Send me any website link — for example `yourshop.com` or `https://yourcafe.co.uk`.\n\n"
-        "In about 15 seconds I open it in Chrome (desktop + a phone-sized screen) and tell you whether visitors "
+        "In about 10 seconds I open it in Chrome (desktop + a phone-sized screen) and tell you whether visitors "
         "can **reach you or buy** (one-tap call or chat, an action button, prices) and what slows them down: "
         "**speed, mobile layout, JavaScript errors, broken links and basics** — "
         "with a health score, screenshots and **3 concrete fixes**."
@@ -144,7 +148,7 @@ HELP = {
     "ru": (
         "### 🩺 Site Doctor\n\n"
         "Пришлите ссылку на любой сайт — например `shop.kz` или `https://вашсайт.kz`.\n\n"
-        "Примерно за 15 секунд я открою его в Chrome (компьютер + экран телефона) и расскажу, могут ли посетители "
+        "Примерно за 10 секунд я открою его в Chrome (компьютер + экран телефона) и расскажу, могут ли посетители "
         "**связаться с вами или купить** (звонок или чат в одно касание, кнопка действия, цены) и что им мешает: "
         "**скорость, мобильная версия, ошибки JavaScript, битые ссылки и основы** — "
         "с оценкой, скриншотами и **3 конкретными исправлениями**."
@@ -365,7 +369,9 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
         "",
     ]
     for idx, fix in enumerate(writeup["fixes"], start=1):
-        lines.append(f"{idx}. **{fix['title']}** — {fix['why']}")
+        # The points the fix wins back: which one matters most, at a glance.
+        cost = f" · _{L['fix_points'].format(n=fix['points'], impact=L['impact'][fix['impact']])}_" if fix.get("points") else ""
+        lines.append(f"{idx}. **{fix['title']}**{cost} — {fix['why']}")
         if fix.get("how"):
             lines += ["", f"   ↳ {fix['how']}"]
         lines.append("")
@@ -574,6 +580,14 @@ class SiteDoctor:
             return {"text": msg[lk], "model": "rules", "status": "rejected",
                     "report": {**base, "status": "rejected", "message": msg[lk]}}
 
+        # The page's site-type switch (kind + the report it was shown on): re-tune that report from
+        # the same measurements, like "shop" in chat. A new browser visit would move the numbers
+        # and list dropped advice as "fixed", hiding what the switch changed (@royxzyz8393).
+        switched = kind in SITE_TYPES and bool(previous_id)
+        last = self.last_report(sender) if switched else None
+        if last and last.get("id") == previous_id and last.get("data"):
+            return await self.retune(last, kind, sender, language)
+
         # ~7 s for the browser (hard stop +2 s), ~3-4 s for the write-up, rest is margin.
         # PROBE_BUDGET_MS raises it a little on slower hosts (sequential desktop + phone passes).
         target_ms = _int_env("PROBE_BUDGET_MS", 7000)
@@ -597,7 +611,8 @@ class SiteDoctor:
         # The owner's own answer to "what kind of site is it?": next to the link, or chosen before.
         kind = (kind if kind in SITE_TYPES else "") or site_type_reply(user_text) or await asyncio.to_thread(
             self._chosen_kind, sender, host)
-        return await self._complete(data, url, base, language, sender, started, deadline_s, previous_id, kind)
+        return await self._complete(data, url, base, language, sender, started, deadline_s, previous_id, kind,
+                                    compare=not switched)
 
     def _chosen_kind(self, sender: str, host: str) -> str:
         """The site type this person picked for this site last time ("" if they never did)."""
@@ -621,7 +636,8 @@ class SiteDoctor:
         return await self._complete(data, url, base, language, sender, started, 12.0, None, kind, retuned=True)
 
     async def _complete(self, data: dict, url: str, base: dict, language: str, sender: str, started: float,
-                        deadline_s: float, previous_id: str | None, kind: str = "", retuned: bool = False) -> dict:
+                        deadline_s: float, previous_id: str | None, kind: str = "", retuned: bool = False,
+                        compare: bool = True) -> dict:
         """Score, write up, save and render a successful probe."""
         host = base["host"]
         analysis = analyze(data, kind or None)
@@ -661,9 +677,10 @@ class SiteDoctor:
             "engine": engine,
             "model": writeup.get("model", "rules"),
             "seconds": round(seconds, 1),
+            **({"retuned": True} if retuned else {}),
         }
         # A re-tune is not a re-check: comparing it with the original would list dropped advice as "fixed".
-        share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id, not retuned)
+        share_url = await asyncio.to_thread(self._save_report, report, sender, previous_id, compare and not retuned)
         record["id"] = report.get("id")
         try:
             await asyncio.to_thread(reports_store.save_memory, reports_store.owner_key(sender), record)

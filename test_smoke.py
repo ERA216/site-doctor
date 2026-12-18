@@ -175,6 +175,7 @@ class SiteDoctorAgentTests(_FakeBrowserAndLLM):
         reply = self.ask("Please check shop.example.com/menu!", sender=sender, track_usage=True)
         self.assertEqual(self.probed, ["https://shop.example.com/menu"])
         self.assertIn("### 🩺 Site Doctor: shop.example.com", reply)
+        self.assertRegex(reply, r"1\. \*\*[^*]+\*\* · _−\d+ of 100, (high|medium|low) impact_ — ")
         self.assertIn("Health score:", reply)
         self.assertIn("Shrink the hero image", reply)
         self.assertIn("The menu overflows the phone screen.", reply)
@@ -534,6 +535,39 @@ class WebApiTests(_FakeBrowserAndLLM):
         # The web API takes the type too.
         _, r, _ = self.call("/api/check", {"url": "https://shop.example.com", "lang": "en", "type": "info"})
         self.assertEqual((r["vitals"]["customers"]["site_type"], r["vitals"]["customers"]["site_type_auto"]), ("info", False))
+
+        # v8 (@royxzyz8393): the page's type switch re-tunes the report it was shown on from the same
+        # measurements: no new browser visit, no "fixed" list from the advice the new type drops.
+        _, first, _ = self.call("/api/check", {"url": "https://pizza2.example.com", "lang": "en"})
+        visits = len(self.probed)
+        _, switched, _ = self.call("/api/check", {"url": "https://pizza2.example.com", "lang": "en",
+                                                  "type": "local", "prev": first["id"]})
+        self.assertEqual(len(self.probed), visits)
+        self.assertTrue(switched["retuned"])
+        self.assertNotIn("compare", switched)
+        self.assertEqual(switched["vitals"]["customers"]["site_type"], "local")
+        self.assertNotEqual(switched["id"], first["id"])
+
+        # v8 (@alexchengfgg): every top fix carries the points its finding costs.
+        for fix, finding in zip(switched["fixes"], report.top_findings(switched["issues"])):
+            self.assertEqual((fix["points"], fix["impact"]), (finding["penalty"], report.impact(finding["penalty"])))
+        self.assertEqual([report.impact(n) for n in (15, 8, 7, 4, 3)], ["high", "high", "medium", "medium", "low"])
+
+        # v8 (@znl10825): a first screen that is one big canvas (a 3D globe) is an app: no "add a Sign up
+        # button", and the speed fix keeps its core library instead of deferring it away.
+        globe = page("https://globe.example.com", kinds={"cart": 0, "local": 1, "app": 0, "info": 0})
+        globe["desktop"]["biz"] = {"canvasFirstScreen": 1}
+        globe["desktop"]["lcp"] = 6000
+        globe["desktop"]["biggest"] = [{"url": "https://cdn.example.com/Cesium.js", "type": "Script", "kb": 1687}]
+        g = report.analyze(globe)
+        self.assertEqual(g["vitals"]["customers"]["site_type"], "app")
+        self.assertNotIn("No action button on the first phone screen", [i["title"] for i in g["issues"]])
+        speed = next(i for i in g["issues"] if i["area"] == "speed")
+        self.assertIn("Keep `cdn.example.com/Cesium.js`", speed["fix"])
+        # ...but a café with an animated canvas background and a phone number stays a café.
+        cafe = page("https://cafe.example.com", tel=1, price=True, kinds={"cart": 0, "local": 2, "app": 0, "info": 0})
+        cafe["desktop"]["biz"] = {"canvasFirstScreen": 0.9}
+        self.assertEqual(report.site_type(cafe, cafe["mobile"]["biz"]), "local")
 
     def test_serves_screenshots(self) -> None:
         folder = web_api.SHOTS_DIR / "r" / "0123456789abcdef"

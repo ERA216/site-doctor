@@ -159,6 +159,16 @@ _LD_TYPES = {
 }
 
 
+INTERACTIVE_SHARE = 0.35
+
+
+def canvas_share(data: dict) -> float:
+    """How much of the first screen the largest canvas covers (0..1), on either screen: a 3D globe,
+    map, game or editor. The phone pass often measures before the app has drawn its canvas."""
+    return max(float(((data.get(p) or {}).get("biz") or {}).get("canvasFirstScreen") or 0)
+               for p in ("desktop", "mobile"))
+
+
 def site_type(data: dict, biz: dict) -> str:
     """local (café, salon, clinic: calls and visits), shop (sells online: cart and prices),
     app (software or a service: sign up, download) or info (docs, blog, non-profit, research,
@@ -193,6 +203,11 @@ def site_type(data: dict, biz: dict) -> str:
     if biz.get("price"):
         pts["shop"] += 1
         pts["local"] += 1
+    # A first screen that is one big canvas is an interactive tool (@znl10825's 3D weather globe
+    # got "general advice"); a café with an animated background also has prices or a phone.
+    if canvas_share(data) >= INTERACTIVE_SHARE:
+        sells = biz.get("tel") or biz.get("phoneText") or biz.get("price") or kinds.get("cart")
+        pts["app"] += 1 if sells else 3
     host = urlparse(data.get("finalUrl") or data.get("url") or "").hostname or ""
     if re.search(r"\.(org|edu|gov|ac\.[a-z]{2}|edu\.[a-z]{2}|gov\.[a-z]{2})$", host):
         pts["info"] += 2
@@ -270,7 +285,8 @@ def _typed_customer_issues(issues: list, stype: str, biz: dict, any_contact: boo
         issues.append(Issue("customers", 3, "Phone number can't be tapped",
                             "Your number is written as plain text, so phone visitors have to copy it by hand.",
                             f'Wrap the number in a tap-to-call link (`<a href="{tel}">…</a>`).'))
-    if stype in _ACTION_WORDS and drawn and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")):
+    if stype in _ACTION_WORDS and drawn and not (biz.get("actionFirstScreen") or biz.get("searchFirstScreen")
+                                                 or biz.get("interactive")):
         words, buttons = _ACTION_WORDS[stype]
         seen = [s for s in (biz.get("actionSample") or []) if s]
         where = f" (found lower down: “{seen[0]}”)" if seen and biz.get("actions") else ""
@@ -306,6 +322,8 @@ def analyze(data: dict, site_kind: str | None = None) -> dict:
 
     # ---- Customers: can a phone visitor contact you or act right now? ----
     biz, biz_on_phone = business_signals(data)
+    if biz:
+        biz = {**biz, "interactive": canvas_share(data) >= INTERACTIVE_SHARE}
     stype = site_kind if site_kind in SITE_TYPES else (site_type(data, biz) if biz else "")
     if biz:
         one_tap = (biz.get("tel") or 0) + (biz.get("chat") or 0) > 0
@@ -378,6 +396,12 @@ def analyze(data: dict, site_kind: str | None = None) -> dict:
                 "load": "the page finished loading", "blank": "the screen was still blank"}[kind]
         if kind == "blank":
             fix = "Make the server send the page faster and cut render-blocking scripts and styles, so something shows within 2 s."
+        if canvas_share(data) >= INTERACTIVE_SHARE:
+            # Its biggest script is the tool itself: "defer it" is no advice for a 3D globe (@znl10825).
+            core = next((_short_url(b["url"]) for b in biggest if b.get("type") == "Script"), "")
+            core = f"`{core}`" if core else "the interactive part"
+            fix = (f"Keep {core}: it is your app. Show a light first screen at once (title, a static preview image, "
+                   "“Loading…”), load it with `async` so that screen paints first, and serve it compressed with long caching.")
         if phone:
             kb = (d.get("criticalBytes") or 0) // 1024
             title = (f"Screen stays blank for over {phone / 1000:.1f} s on a phone" if kind == "blank"
@@ -638,6 +662,9 @@ Rules:
 - "site_type" says what kind of site it is: local (café, salon, clinic), shop (sells online), app (software or an
   online service), info (docs, blog, non-profit, research, portfolio) or unknown. Never suggest tap-to-call, WhatsApp,
   prices or ordering for app or info sites unless a finding asks for it; talk about users or readers there, not buyers.
+- "interactive_tool" true means the first screen is the tool itself (a 3D globe, map, game or editor) and its biggest
+  script is its core: never suggest removing, replacing or deferring that library. Suggest showing a light first
+  screen while it loads, compressing and caching it, and lighter textures or data.
 - Copy phone numbers, links and prices from the findings exactly: never change the country code or the currency.
 - "main_content_phone_s" is an ESTIMATE for a 4G phone; "main_content_s" was measured from a data centre on a fast
   line. Never call the estimate measured: say "about … on a phone" / "примерно … на телефоне".
@@ -659,6 +686,7 @@ def _compact_facts(data: dict, analysis: dict) -> dict:
         "score": analysis["score"],
         "score_band": band(analysis["score"])[1],
         "site_type": ((analysis.get("vitals") or {}).get("customers") or {}).get("site_type") or "unknown",
+        "interactive_tool": canvas_share(data) >= INTERACTIVE_SHARE,
         "area_scores": analysis["areas"],
         "vitals": analysis["vitals"],
         "top_findings": [
@@ -802,7 +830,30 @@ def drop_false_praise(verdict: str) -> str:
     return rest[0].upper() + rest[1:]
 
 
+IMPACT_LEVELS = ((8, "high"), (4, "medium"), (0, "low"))
+
+
+def impact(points: int) -> str:
+    return next(level for floor, level in IMPACT_LEVELS if points >= floor)
+
+
+def attach_points(writeup: dict, analysis: dict) -> dict:
+    """Give each fix the points its finding costs (fix N is written for top finding N), so the
+    owner sees which one matters most (@alexchengfgg, @royxzyz8393). Extra fixes the model adds
+    for a site with fewer than 3 findings cost no points and get none."""
+    top = top_findings(analysis["issues"])
+    for fix, finding in zip(writeup.get("fixes") or [], top):
+        fix["points"] = finding["penalty"]
+        fix["area"] = finding["area"]
+        fix["impact"] = impact(finding["penalty"])
+    return writeup
+
+
 def write_report(data: dict, analysis: dict, reply_language: str, timeout: float) -> dict:
+    return attach_points(_write_report(data, analysis, reply_language, timeout), analysis)
+
+
+def _write_report(data: dict, analysis: dict, reply_language: str, timeout: float) -> dict:
     rejected: list[dict] = []
     if timeout >= 1.0:
         try:

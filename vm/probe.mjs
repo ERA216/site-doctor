@@ -312,7 +312,18 @@ const BIZ_EVAL = (screenH) => {
   });
   // A short, fully loaded page has been seen whole even without a footer (example.com).
   const complete = footer || (document.readyState === "complete" && document.documentElement.scrollHeight <= H * 1.5 && text.trim().length > 200);
+  // An interactive tool (3D globe, map, game, editor) draws its first screen on a canvas: the share
+  // of the first screen the largest visible canvas covers (0..1).
+  let canvasFirstScreen = 0;
+  for (const c of [...document.querySelectorAll("canvas")].slice(0, 20)) {
+    if (!firstScreen(c)) continue;
+    const r = c.getBoundingClientRect();
+    const w = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
+    const h = Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0));
+    canvasFirstScreen = Math.max(canvasFirstScreen, Math.round(100 * w * h / (window.innerWidth * H)) / 100);
+  }
   return {
+    canvasFirstScreen,
     tel: tel.length, chat: chatLinks.length + (widget ? 1 : 0), chatWidget: widget, mailto: mailto.length,
     contactLinks: contactLinks.length + contactButtons.length, leadForms: leadForms.length,
     kinds, ldTypes, ogType: String(ogType).slice(0, 40),

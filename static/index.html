@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Site Doctor: check any website, no sign-up</title>
-<meta name="description" content="Send any website link. In about 15 seconds Site Doctor opens it in real Chrome (desktop + phone) and tells you what costs you visitors and sales, with 3 concrete fixes.">
-<meta property="og:title" content="Site Doctor: check any website in ~15 s">
+<meta name="description" content="Send any website link. In about 10 seconds Site Doctor opens it in real Chrome (desktop + phone) and tells you what costs you visitors and sales, with 3 concrete fixes.">
+<meta property="og:title" content="Site Doctor: check any website in ~10 s">
 <meta property="og:description" content="Real Chrome, desktop + phone. Score, screenshots and 3 fixes. No sign-up.">
 <meta property="og:image" content="https://site-doctor-production.up.railway.app/brand/banner.png">
 <link rel="icon" type="image/png" href="/brand/avatar.png">
@@ -61,6 +61,12 @@ button.ghost{background:#eef3fe;color:var(--accent)}
 .vital span{color:var(--muted);font-size:13px}
 .fix{border-left:4px solid var(--accent);padding:4px 0 4px 14px;margin:14px 0}
 .fix .how{color:var(--muted)}
+.fix.high{border-left-color:var(--bad)}.fix.medium{border-left-color:var(--ok)}.fix.low{border-left-color:var(--line)}
+.imp{display:inline-block;font-size:12.5px;font-weight:600;padding:1px 9px;border-radius:99px;margin-left:6px;white-space:nowrap;vertical-align:2px}
+.imp.high{background:#fdecec;color:var(--bad)}.imp.medium{background:#fff3df;color:#9a5b00}.imp.low{background:#eef1f6;color:var(--muted)}
+.retune{border-left:4px solid var(--accent)}
+.retune ul{margin:6px 0 10px;padding-left:20px}
+.retune .delta{font-size:20px;font-weight:700}
 .shots{display:grid;grid-template-columns:2.2fr 1fr;gap:14px;align-items:start}
 .shots figure{margin:0}
 .shots img{width:100%;border:1px solid var(--line);border-radius:10px;display:block;background:#fff}
@@ -83,7 +89,7 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
 <body>
 <main>
   <h1>🩺 Site Doctor</h1>
-  <p class="lead" data-t="lead">Send any website link. In about 15 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.</p>
+  <p class="lead" data-t="lead">Send any website link. In about 10 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.</p>
 
   <section class="card" aria-labelledby="try">
     <h2 id="try" data-t="try">Check a website (no sign-up)</h2>
@@ -124,11 +130,11 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
 <script>
 // Page texts in the visitor's language (the select switches them; reports keep their own language).
 const UI = {
-  en: {lead: "Send any website link. In about 15 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.",
+  en: {lead: "Send any website link. In about 10 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.",
        try: "Check a website (no sign-up)", check: "Check",
        hint: "Public websites only. Up to 6 checks a minute. Or chat with the agent in", hint2: "(sign-in required there) and ask follow-up questions.",
        footer: "Site Doctor is a Fetch.ai agent. The score is computed by fixed rules from what the browser measured; an AI model only writes the plain-language summary.",
-       checking: "Opening the site in Chrome, desktop and phone… about 15 s", failed: "The check failed, please try again.",
+       checking: "Opening the site in Chrome, desktop and phone… about 10 s", failed: "The check failed, please try again.",
        offline: "Could not reach Site Doctor, please try again.", sample: "Sample report: a real check of bluebottlecoffee.com",
        shared: "Report", notFound: "This report does not exist or has expired. Check the site again below.",
        copy: "Copy link", copied: "Copied ✓", recheck: "Re-check now", shareHint: "Send this page to whoever builds your site. Fix, then re-check to see what changed.",
@@ -141,11 +147,11 @@ const UI = {
        how3: "It reads the page like a visitor: phone and chat links, contact pages and forms, action buttons on the first screen, prices, plus the title, description, H1 and HTTPS.",
        how4: "It works out the kind of site (local business, online shop, app or service, info site) from its buttons, links and schema.org data, and only gives customer advice that fits it.",
        how5: "Fixed rules turn the measurements into the score: each problem takes off set points, and the same page always gets the same score. An AI model only writes the plain-language summary; it never sets the score."},
-  ru: {lead: "Пришлите ссылку на любой сайт. Примерно за 15 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
+  ru: {lead: "Пришлите ссылку на любой сайт. Примерно за 10 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
        try: "Проверить сайт (без регистрации)", check: "Проверить",
        hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
        footer: "Site Doctor — агент Fetch.ai. Оценка считается по постоянным правилам из того, что измерил браузер; ИИ только пишет понятный текст.",
-       checking: "Открываю сайт в Chrome, компьютер и телефон… около 15 с", failed: "Проверка не удалась, попробуйте ещё раз.",
+       checking: "Открываю сайт в Chrome, компьютер и телефон… около 10 с", failed: "Проверка не удалась, попробуйте ещё раз.",
        offline: "Не удалось связаться с Site Doctor, попробуйте ещё раз.", sample: "Пример отчёта: настоящая проверка bluebottlecoffee.com",
        shared: "Отчёт", notFound: "Такого отчёта нет или срок его хранения истёк. Проверьте сайт заново ниже.",
        copy: "Скопировать ссылку", copied: "Скопировано ✓", recheck: "Перепроверить", shareHint: "Отправьте эту страницу тому, кто делает ваш сайт. Исправьте и перепроверьте, чтобы увидеть, что изменилось.",
@@ -158,11 +164,11 @@ const UI = {
        how3: "Он читает страницу как посетитель: ссылки для звонка и чата, страницы и формы контактов, кнопки действия на первом экране, цены, а также заголовок, описание, H1 и HTTPS.",
        how4: "По кнопкам, ссылкам и разметке schema.org он определяет тип сайта (местный бизнес, интернет-магазин, сервис или программа, инфо-сайт) и даёт только подходящие ему советы про клиентов.",
        how5: "Оценку из измерений считают постоянные правила: каждая проблема снимает фиксированное число баллов, и одна и та же страница всегда получает одну и ту же оценку. ИИ только пишет понятный текст и никогда не ставит оценку."},
-  kk: {lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 15 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
+  kk: {lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 10 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
        try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
        hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
        footer: "Site Doctor — Fetch.ai агенті. Баға браузер өлшеген деректерден тұрақты ережелермен есептеледі; ЖИ тек түсінікті мәтін жазады.",
-       checking: "Сайт Chrome-да ашылуда, компьютер және телефон… шамамен 15 с", failed: "Тексеру сәтсіз болды, қайта көріңіз.",
+       checking: "Сайт Chrome-да ашылуда, компьютер және телефон… шамамен 10 с", failed: "Тексеру сәтсіз болды, қайта көріңіз.",
        offline: "Site Doctor-ға қосылу мүмкін болмады, қайта көріңіз.", sample: "Үлгі есеп: bluebottlecoffee.com сайтының нақты тексерісі",
        shared: "Есеп", notFound: "Мұндай есеп жоқ немесе сақталу мерзімі өтіп кеткен. Сайтты төменде қайта тексеріңіз.",
        copy: "Сілтемені көшіру", copied: "Көшірілді ✓", recheck: "Қайта тексеру", shareHint: "Бұл бетті сайтыңызды жасайтын адамға жіберіңіз. Түзетіп, не өзгергенін көру үшін қайта тексеріңіз.",
@@ -190,7 +196,11 @@ const LABELS = {
            none: "None found", yes: "Yes", no: "No", https: "secure connection (HTTPS)", reach: "contact details (email, form or contact page)"},
        typeQ: "Advice tuned for", typeAuto: "detected", typeMine: "your choice", typeUnknown: "general advice (type unclear)",
        types: {local: "a local business (café, salon, clinic)", shop: "an online shop", app: "an app or online service", info: "an info site (docs, blog, non-profit)"},
-       typeHint: "Wrong type? Pick the right one: the check runs again with advice for it."},
+       typeHint: "Wrong type? Pick the right one: the advice is rewritten for it from the same measurements.",
+       impact: {high: "high impact", medium: "medium impact", low: "low impact"}, pts: n => `−${n} of 100`,
+       fixOrder: "In order of the points each one costs. Fix one and re-check: the score goes up by up to that much.",
+       rtT: name => `Advice re-tuned for ${name}`, rtSame: "Same measurements, the site was not opened again: only the customer advice changed.",
+       rtAdded: "Now asked", rtDropped: "No longer asked", rtNone: "This type asks the same customer questions, so the advice stayed the same."},
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
        yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
        weights: list => `Разделы весят по-разному, вместе 100 баллов: ${list}. Низкая полоска в маленьком разделе стоит всего несколько баллов.`,
@@ -203,7 +213,11 @@ const LABELS = {
            none: "Не найдено", yes: "Да", no: "Нет", https: "защищённое соединение (HTTPS)", reach: "контакты (почта, форма или страница контактов)"},
        typeQ: "Советы подобраны для", typeAuto: "определено автоматически", typeMine: "ваш выбор", typeUnknown: "общие советы (тип не понятен)",
        types: {local: "местного бизнеса (кафе, салон, клиника)", shop: "интернет-магазина", app: "сервиса или программы", info: "инфо-сайта (документация, блог, некоммерческий)"},
-       typeHint: "Тип определён неверно? Выберите правильный: проверка пройдёт заново с советами для него."},
+       typeHint: "Тип определён неверно? Выберите правильный: советы перепишутся под него по тем же замерам.",
+       impact: {high: "сильно влияет", medium: "влияет средне", low: "мелочь"}, pts: n => `−${n} из 100`,
+       fixOrder: "По порядку баллов, которые стоит каждое. Исправьте и перепроверьте: оценка вырастет на столько же или чуть меньше.",
+       rtT: name => `Советы перенастроены для ${name}`, rtSame: "Те же замеры, сайт заново не открывали: поменялись только советы про клиентов.",
+       rtAdded: "Теперь проверяем", rtDropped: "Больше не требуем", rtNone: "Для этого типа вопросы о клиентах те же, поэтому советы не изменились."},
   kk: {areas: {customers: "Клиенттер", speed: "Жылдамдық", mobile: "Телефон", errors: "Қателер", basics: "Негіздер", security: "Қауіпсіздік"},
        yours: "Сіздің есебіңіз", locale: "ru-RU", dateStyle: "short", fixes: "Ең маңызды 3 түзету", see: "Келушілер не көреді", desktop: "Компьютер", phone: "Телефон", noPhone: "Телефон скриншоты жоқ: сайт телефонға тым баяу жауап берді.", measurements: "Өлшемдер",
        weights: list => `Бөлімдердің салмағы әртүрлі, барлығы 100 балл: ${list}. Шағын бөлімдегі төмен жолақ бірнеше балл ғана тұрады.`,
@@ -216,7 +230,11 @@ const LABELS = {
            none: "Табылмады", yes: "Иә", no: "Жоқ", https: "қорғалған байланыс (HTTPS)", reach: "байланыс (пошта, форма немесе байланыс беті)"},
        typeQ: "Кеңестер мынаған арналған", typeAuto: "автоматты анықталды", typeMine: "сіздің таңдауыңыз", typeUnknown: "жалпы кеңестер (түрі белгісіз)",
        types: {local: "жергілікті бизнес (кафе, салон, клиника)", shop: "интернет-дүкен", app: "сервис немесе бағдарлама", info: "ақпараттық сайт (құжаттама, блог, коммерциялық емес)"},
-       typeHint: "Түрі қате ме? Дұрысын таңдаңыз: тексеру сол түрге арналған кеңестермен қайта өтеді."},
+       typeHint: "Түрі қате ме? Дұрысын таңдаңыз: кеңестер сол өлшемдер бойынша соған қайта жазылады.",
+       impact: {high: "әсері жоғары", medium: "әсері орташа", low: "әсері аз"}, pts: n => `100-ден −${n}`,
+       fixOrder: "Әрқайсысы алатын балл ретімен. Түзетіп, қайта тексеріңіз: баға сонша немесе сәл аз өседі.",
+       rtT: name => `Кеңестер қайта бапталды: ${name}`, rtSame: "Өлшемдер сол, сайт қайта ашылмады: тек клиенттер туралы кеңестер өзгерді.",
+       rtAdded: "Енді тексереміз", rtDropped: "Енді талап етпейміз", rtNone: "Бұл түр үшін клиент сұрақтары бірдей, сондықтан кеңестер өзгерген жоқ."},
 };
 const langKey = s => /^(kk|kz|kazakh)/i.test(s || "") ? "kk" : /^(ru|russian)/i.test(s || "") ? "ru" : "en";
 let L = LABELS.en;
@@ -338,10 +356,26 @@ function typeRow(r) {
   const sel = $("select", {"aria-label": L.typeQ},
     ...(cur ? [] : [$("option", {value: ""}, L.typeUnknown)]),
     ...Object.entries(L.types).map(([k, name]) => { const o = $("option", {value: k}, name); if (k === cur) o.selected = true; return o; }));
-  sel.addEventListener("change", () => { if (sel.value) runCheck(r.final_url || r.url, langKey(r.language), r.id, null, sel.value); });
+  sel.addEventListener("change", () => {
+    if (sel.value) { switchedFrom = r; runCheck(r.final_url || r.url, langKey(r.language), r.id, null, sel.value); } });
   return $("div", {class: "typerow"}, $("span", {}, `🏷 ${L.typeQ}: `), sel,
     $("span", {class: "meta"}, ` ${cur ? (c.site_type_auto === false ? L.typeMine : L.typeAuto) : ""}`),
     $("p", {class: "hint"}, L.typeHint));
+}
+
+// After the site-type switch: what the new type asks that the old one did not, and the reverse.
+let switchedFrom = null;
+function retuneCard(prev, r) {
+  const titles = x => (x.issues || []).filter(i => i.area === "customers").map(i => plain(i.title));
+  const before = titles(prev), after = titles(r);
+  const added = after.filter(t => !before.includes(t)), dropped = before.filter(t => !after.includes(t));
+  const list = (title, items) => items.length ? [$("h3", {}, title), $("ul", {}, ...items.map(t => $("li", {}, t)))] : [];
+  const kind = ((r.vitals || {}).customers || {}).site_type;
+  return $("section", {class: "card retune"},
+    $("h2", {}, `🏷 ${L.rtT(L.types[kind] || kind)}`),
+    $("p", {}, $("span", {class: "delta"}, `${prev.score} → ${r.score}`), " ", $("span", {class: "meta"}, L.rtSame)),
+    ...list(`➕ ${L.rtAdded}`, added), ...list(`➖ ${L.rtDropped}`, dropped),
+    added.length || dropped.length ? "" : $("p", {class: "meta"}, L.rtNone));
 }
 
 function render(r, heading) {
@@ -376,9 +410,14 @@ function render(r, heading) {
       L.weights(Object.entries(r.areas || {}).map(([k, a]) => `${L.areas[k] || k} ${a.max}`).join(" · "))),
     typeRow(r),
     actions(r));
+  // Each fix says what it costs, so the most important one is plain to see (@alexchengfgg).
+  const pointed = (r.fixes || []).some(f => f.points);
   const fixes = $("section", {class: "card"}, $("h2", {}, L.fixes),
-    ...(r.fixes || []).map((f, i) => $("div", {class: "fix"},
-      $("h3", {}, `${i + 1}. `, rich(f.title)), $("p", {}, rich(f.why)), $("p", {class: "how"}, "↳ ", rich(f.how)))));
+    pointed ? $("p", {class: "meta"}, L.fixOrder) : "",
+    ...(r.fixes || []).map((f, i) => $("div", {class: `fix ${f.impact || ""}`},
+      $("h3", {}, `${i + 1}. `, rich(f.title),
+        f.points ? $("span", {class: `imp ${f.impact}`}, `${L.pts(f.points)} · ${L.impact[f.impact] || ""}`) : ""),
+      $("p", {}, rich(f.why)), $("p", {class: "how"}, "↳ ", rich(f.how)))));
   const shots = r.shots || {};
   const pics = $("section", {class: "card"}, $("h2", {}, L.see),
     r.visual ? $("p", {}, rich(r.visual)) : "",
@@ -393,7 +432,9 @@ function render(r, heading) {
         $("h3", {}, rich(x.title), " ", $("span", {class: "pen"}, `(${L.areas[x.area] || x.area}, −${x.penalty})`)),
         $("p", {}, rich(x.detail)), $("p", {class: "how"}, "↳ ", rich(x.fix))))),
     $("p", {class: "meta", style: "margin-top:12px"}, `${L.browser}: ${r.engine || "?"} · ${L.writeup}: ${r.model || "rules"}`));
-  box.append(main, ...(r.compare ? [compareCard(r.compare, r.score)] : []), fixes, rateCard(r), pics, all);
+  const rt = r.retuned && switchedFrom && switchedFrom.host === r.host ? retuneCard(switchedFrom, r) : "";
+  switchedFrom = null;
+  box.append(rt, main, ...(r.compare ? [compareCard(r.compare, r.score)] : []), fixes, rateCard(r), pics, all);
 }
 
 const form = document.getElementById("form"), go = document.getElementById("go"), status = document.getElementById("status");
