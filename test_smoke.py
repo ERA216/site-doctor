@@ -1159,6 +1159,16 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertTrue(report.blocked_by_bot_protection(wall))
         self.assertFalse(report.blocked_by_bot_protection(fake_probe("https://good.example.com", good=True)))
 
+    def test_page_name_keeps_the_path(self) -> None:
+        # @liangqiusheng0828: a GitHub Pages project showed only "name.github.io" in the title.
+        self.assertEqual(site_doctor.page_name("https://name.github.io/project/"), "name.github.io/project")
+        self.assertEqual(site_doctor.page_name("https://www.example.com/"), "example.com")
+        self.assertEqual(site_doctor.page_name("https://example.com"), "example.com")
+        self.assertTrue(site_doctor.page_name("https://a.com/" + "x" * 80).endswith("…"))
+        page = web_api.report_page({"status": "completed", "host": "name.github.io", "score": 93,
+                                    "final_url": "https://name.github.io/project/", "verdict": "ok"}).decode()
+        self.assertIn("<title>Site Doctor: name.github.io/project, 93/100</title>", page)
+
     def test_light_page_weight_in_kb(self) -> None:
         # @shushike: example.com showed "0 MB, 2 requests", which read as a broken measurement.
         self.assertEqual(report.weight_text(0.0, 1), "1 KB")

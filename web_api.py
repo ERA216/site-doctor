@@ -41,7 +41,7 @@ from luxor_browser import BrowserUnavailable, ProbeTimeout
 import reports_store
 from report import candidate_models
 from report import SITE_TYPES
-from site_doctor import COMPARE_SLA_S, DOCTOR, BrowserBusy, extract_url, extract_urls
+from site_doctor import COMPARE_SLA_S, DOCTOR, BrowserBusy, extract_url, extract_urls, page_name
 
 LOGGER = logging.getLogger("site_doctor.web")
 
@@ -118,7 +118,8 @@ def report_page(report: dict | None) -> bytes:
     page = HOME_PAGE.decode("utf-8")
     if not report or report.get("status") != "completed":
         return HOME_PAGE
-    title = html.escape(f"Site Doctor: {report.get('host')}, {report.get('score')}/100", quote=True)
+    name = page_name(report.get("final_url") or report.get("url") or "") or report.get("host")
+    title = html.escape(f"Site Doctor: {name}, {report.get('score')}/100", quote=True)
     desc = html.escape(str(report.get("verdict") or "")[:200], quote=True)
     # Functions, not templates: a backslash in a verdict must not be read as a group reference.
     page = re.sub(r"<title>[^<]*</title>", lambda _: f"<title>{title}</title>", page, count=1)

@@ -228,6 +228,8 @@ h3{font-size:16.5px}
 .tag{background:none;color:var(--pen);padding:0;font-size:14px;border-radius:0}
 .score{border-width:4px;font-family:var(--serif);font-weight:600}
 .verdict{font-weight:500}
+.verdict .band{margin:0 0 4px;font-size:20px}
+.verdict .band b{font-weight:700}
 .vital{background:#F3F6FA;border-radius:4px}
 .vital b{font-family:var(--serif);font-weight:600;font-size:21px}
 .fix{border-left-width:3px}
@@ -424,7 +426,7 @@ const LABELS = {
        impact: {high: "high impact", medium: "medium impact", low: "low impact"}, pts: n => `−${n} of 100`,
        noFixes: "Nothing to fix: none of our checks cost this site points.",
        fixOrder: "In order of the points each one costs. Fix one and re-check: the score goes up by up to that much.",
-       copyFixes: "Copy fixes", copiedFixes: "Copied ✓", copyHint: "Copies the fixes as text: paste them into your editor, or give them to whoever builds your site or to your AI agent.",
+       bands: {healthy: "Healthy", "needs work": "Needs work", struggling: "Struggling", critical: "Critical"}, copyFixes: "Copy fixes", copiedFixes: "Copied ✓", copyHint: "Copies the fixes as text: paste them into your editor, or give them to whoever builds your site or to your AI agent.",
        copyHead: (host, url, score) => `Site Doctor report for ${host} (${score}/100): ${url}\nFix these, most important first:`, copyWhy: "Why", copyHow: "How",
        rtT: name => `Advice re-tuned for ${name}`, rtSame: "Same measurements, the site was not opened again: only the customer advice changed.",
        rtRival: (name, a, b) => `${name} re-scored by the same rules: ${a} → ${b}`,
@@ -468,7 +470,7 @@ const LABELS = {
        impact: {high: "сильно влияет", medium: "влияет средне", low: "мелочь"}, pts: n => `−${n} из 100`,
        noFixes: "Исправлять нечего: ни одна наша проверка не сняла с сайта баллы.",
        fixOrder: "По порядку баллов, которые стоит каждое. Исправьте и перепроверьте: оценка вырастет на столько же или чуть меньше.",
-       copyFixes: "Скопировать исправления", copiedFixes: "Скопировано ✓", copyHint: "Копирует исправления текстом: вставьте их в редактор или отправьте тому, кто делает сайт, или своему ИИ-агенту.",
+       bands: {healthy: "Всё хорошо", "needs work": "Есть что улучшить", struggling: "Много проблем", critical: "Критично"}, copyFixes: "Скопировать исправления", copiedFixes: "Скопировано ✓", copyHint: "Копирует исправления текстом: вставьте их в редактор или отправьте тому, кто делает сайт, или своему ИИ-агенту.",
        copyHead: (host, url, score) => `Отчёт Site Doctor для ${host} (${score}/100): ${url}\nИсправить, начиная с самого важного:`, copyWhy: "Почему", copyHow: "Как",
        rtT: name => `Советы перенастроены для ${name}`, rtSame: "Те же замеры, сайт заново не открывали: поменялись только советы про клиентов.",
        rtRival: (name, a, b) => `${name} пересчитан по тем же правилам: ${a} → ${b}`,
@@ -512,7 +514,7 @@ const LABELS = {
        impact: {high: "әсері жоғары", medium: "әсері орташа", low: "әсері аз"}, pts: n => `100-ден −${n}`,
        noFixes: "Түзететін ештеңе жоқ: біздің бірде-бір тексеру бұл сайттан балл алған жоқ.",
        fixOrder: "Әрқайсысы алатын балл ретімен. Түзетіп, қайта тексеріңіз: баға сонша немесе сәл аз өседі.",
-       copyFixes: "Түзетулерді көшіру", copiedFixes: "Көшірілді ✓", copyHint: "Түзетулерді мәтін ретінде көшіреді: редакторға қойыңыз немесе сайтты жасайтын адамға, не ЖИ-агентіңізге беріңіз.",
+       bands: {healthy: "Бәрі жақсы", "needs work": "Жақсартатын жері бар", struggling: "Мәселе көп", critical: "Қауіпті"}, copyFixes: "Түзетулерді көшіру", copiedFixes: "Көшірілді ✓", copyHint: "Түзетулерді мәтін ретінде көшіреді: редакторға қойыңыз немесе сайтты жасайтын адамға, не ЖИ-агентіңізге беріңіз.",
        copyHead: (host, url, score) => `${host} үшін Site Doctor есебі (${score}/100): ${url}\nМаңыздысынан бастап түзетіңіз:`, copyWhy: "Неге", copyHow: "Қалай",
        rtT: name => `Кеңестер қайта бапталды: ${name}`, rtSame: "Өлшемдер сол, сайт қайта ашылмады: тек клиенттер туралы кеңестер өзгерді.",
        rtRival: (name, a, b) => `${name} сол ережелермен қайта бағаланды: ${a} → ${b}`,
@@ -587,7 +589,7 @@ function paintRx(r, animate = true) {
   const rx = document.getElementById("rx"), move = animate && !still();
   rx.classList.remove("writing");
   const ui = document.documentElement.lang, A = (LABELS[ui] || LABELS.en).areas;
-  document.getElementById("rxHost").textContent = r.host || "";
+  document.getElementById("rxHost").textContent = page(r);
   document.getElementById("rxScore").textContent = r.score;
   document.getElementById("rxScoreBox").setAttribute("aria-label", `${r.score} / 100`);
   const d = r.checked_at ? new Date(r.checked_at) : null;
@@ -606,7 +608,7 @@ function paintRx(r, animate = true) {
   // The phone shows this site or nothing: never the previous site's screenshot under a new name.
   const img = document.getElementById("rxShot"), shot = (r.shots || {}).mobile;
   img.src = shot || noPhoneImage((LABELS[ui] || LABELS.en).noPhone);
-  img.alt = shot ? T.phoneAlt.replace("{host}", r.host || "") : (LABELS[ui] || LABELS.en).noPhone;
+  img.alt = shot ? T.phoneAlt.replace("{host}", page(r)) : (LABELS[ui] || LABELS.en).noPhone;
 }
 // A blank phone screen with a short note, for a check that got no phone screenshot.
 function noPhoneImage(text) {
@@ -614,6 +616,16 @@ function noPhoneImage(text) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844"><rect width="390" height="844" fill="#F4F6F9"/>` +
     `<foreignObject x="40" y="330" width="310" height="200"><div xmlns="http://www.w3.org/1999/xhtml" style="font:26px/1.4 system-ui,sans-serif;color:#5B6472;text-align:center">${esc}</div></foreignObject></svg>`);
+}
+
+// The checked page as typed: the domain, plus the path when it is not the home page
+// ("name.github.io/project"). The domain alone made a tester unsure the right page was checked (@liangqiusheng0828).
+function page(r) {
+  try {
+    const u = new URL(r.final_url || r.url), path = u.pathname.replace(/\/+$/, "");
+    const name = u.host.replace(/^www\./, "") + path;
+    return name.length > 48 ? name.slice(0, 47) + "…" : name;
+  } catch { return r.host || ""; }
 }
 
 // A light page in KB: "0 MB" read as a broken measurement (@shushike).
@@ -667,7 +679,7 @@ function actions(r) {
   }}, T.copy);
   const again = $("button", {type: "button", onclick: () => runCheck(r.final_url || r.url, langKey(r.language), r.id, again, "",
     r.versus ? (r.versus.rival_url || r.versus.rival) : "")}, T.recheck);
-  const text = encodeURIComponent(`Site Doctor: ${r.host} ${r.score}/100`);
+  const text = encodeURIComponent(`Site Doctor: ${page(r)} ${r.score}/100`);
   const link = encodeURIComponent(r.report_url);
   return $("div", {class: "actions"}, again, copy,
     $("a", {href: `https://t.me/share/url?url=${link}&text=${text}`, target: "_blank", rel: "noopener"}, "Telegram"),
@@ -686,7 +698,7 @@ function copyFixes(r) {
   const list = r.fixes || [];
   if (!list.length) return "";
   const clean = t => String(t || "").replace(/\*\*/g, "").trim();
-  const text = [L.copyHead(r.host, r.final_url || r.url, r.score), "",
+  const text = [L.copyHead(page(r), r.final_url || r.url, r.score), "",
     ...list.map((f, i) => [
       `${i + 1}. ${clean(f.title)}${f.points ? ` (${L.pts(f.points)}, ${L.impact[f.impact] || ""})` : ""}`,
       f.why ? `   ${L.copyWhy}: ${clean(f.why)}` : "",
@@ -762,8 +774,8 @@ function versusCard(r) {
   const lead = (title, keys) => keys.length ? $("p", {}, $("b", {}, `${title}: `), keys.map(k => V.names[k]).join(", ")) : "";
   const mine = (r.shots || {}).mobile, theirs = (v.rival_shots || {}).mobile;
   return $("section", {class: "card vs"},
-    $("h2", {}, V.title(r.host, v.rival)),
-    $("div", {class: "pair"}, side(a, V.you, r.host), side(b, v.rival, v.rival),
+    $("h2", {}, V.title(page(r), v.rival)),
+    $("div", {class: "pair"}, side(a, V.you, page(r)), side(b, v.rival, v.rival),
       $("span", {class: `gap ${b > a ? "bad" : a > b ? "good" : ""}`}, b > a ? V.gapThey(b - a) : a > b ? V.gapYou(a - b) : V.tie)),
     $("table", {}, $("thead", {}, $("tr", {}, $("th", {}, ""), $("th", {}, V.yours), $("th", {}, v.rival))), $("tbody", {}, ...rows)),
     lead(V.they, v.they_lead || []), lead(V.mine, v.you_lead || []),
@@ -797,17 +809,20 @@ function render(r, heading) {
   box.replaceChildren();
   L = LABELS[langKey(r.language)];
   if (r.status !== "completed") {
-    box.append($("section", {class: "card"}, $("h2", {}, r.host || "Result"), $("p", {}, r.message || T.failed)));
+    box.append($("section", {class: "card"}, $("h2", {}, page(r) || "Result"), $("p", {}, r.message || T.failed)));
     return;
   }
   const t = tone(r.score);
   paintRx(r);
-  if (heading !== T.sample) document.title = `Site Doctor: ${r.host}, ${r.score}/100`;
+  if (heading !== T.sample) document.title = `Site Doctor: ${page(r)}, ${r.score}/100`;
   const main = $("section", {class: "card"},
     $("span", {class: "tag"}, heading || L.yours),
     $("div", {class: "top"},
       $("div", {class: `score ${t}`, "aria-label": `Score ${r.score} out of 100`}, $("div", {}, r.score, $("small", {}, "/ 100"))),
-      $("div", {class: "verdict"}, $("p", {}, `${r.band_emoji || ""} `, rich(r.verdict)),
+      $("div", {class: "verdict"},
+        // The state in two words before the sentence, so a first-time visitor knows at once (@zulfan).
+        r.band && L.bands[r.band] ? $("p", {class: "band"}, `${r.band_emoji || ""} `, $("b", {}, L.bands[r.band])) : "",
+        $("p", {}, r.band && L.bands[r.band] ? "" : `${r.band_emoji || ""} `, rich(r.verdict)),
         $("p", {class: "meta"}, `${r.final_url || r.url} · ${L.meta(fmtDate(r.checked_at), r.seconds)}`))),
     $("div", {class: "areas"}, ...Object.entries(r.areas || {}).map(([k, a]) => {
       const pct = Math.round(100 * a.score / a.max), lost = a.max - a.score;

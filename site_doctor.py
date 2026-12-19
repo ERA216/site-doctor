@@ -472,12 +472,20 @@ def site_type_reply(text: str) -> str:
     return found.pop() if len(found) == 1 and not rest and len(words) <= 6 else ""
 
 
+def page_name(url: str, limit: int = 48) -> str:
+    """The checked page as people typed it: the domain, plus the path when it is not the home page
+    ("name.github.io/project"). A domain alone made a tester unsure the right page was checked."""
+    p = urlparse(url or "")
+    name = p.netloc.removeprefix("www.") + (p.path.rstrip("/") if p.path not in ("", "/") else "")
+    return name if len(name) <= limit else name[: limit - 1] + "…"
+
+
 def render_report(data: dict, analysis: dict, writeup: dict, language: str, seconds: float,
                   compare: dict | None = None, share_url: str = "", explain_score: bool = True) -> str:
     # The rule-based fallback text is English, so keep the whole reply in one language then.
     L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
     emoji, word = band(analysis["score"])
-    host = urlparse(data.get("finalUrl") or data.get("url") or "").netloc.removeprefix("www.")
+    host = page_name(data.get("finalUrl") or data.get("url") or "")
     checked = L["checked_luxor"] if data.get("engine") == "luxor-vm-chrome" else L["checked_local"]
     # Chat markdown (ASI:One) joins lines separated by a single newline into one paragraph,
     # so every line that must stand on its own gets a blank line or a list marker.
