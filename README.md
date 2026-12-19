@@ -12,7 +12,7 @@ Built for the Merry Shipmas 2026 hackathon, Fetch.ai track "Get your agent hired
 
 ## Used by real people
 
-- **93 real people** used Site Doctor in chat and on the web page (Merry Shipmas user counter, 19 Dec 2026).
+- **112 real people** used Site Doctor in chat and on the web page (Merry Shipmas user counter, 20 Dec 2026).
 - **37 builders** tested it on Merry Shipmas, and their notes shaped **12 versions in three days**.
 - **300+ reports** on 66+ different websites, from cafés and shops to payment startups, portfolios and developer tools. Many owners checked their own live product, fixed it and came back to re-check.
 
