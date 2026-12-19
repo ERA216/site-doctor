@@ -796,6 +796,9 @@ class UrlAndScoringTests(unittest.TestCase):
         outside_code = re.sub(r"`[^`\n]*`", "", text)
         self.assertNotRegex(outside_code, r"<[a-zA-Z/][^>]*>")
         self.assertIn("customers 0/25", text)  # area points shown out of their maximum
+        # Each area says what it measures (@ivie, @pragna asked how points are scored).
+        self.assertIn("**How the score works**", text)
+        self.assertIn("- **security 0/5**: the site opens over HTTPS.", text)
 
     def test_report_lines_stay_apart_in_chat(self) -> None:
         # Seen in the real ASI:One chat: a single newline is not a line break there, so the score note
@@ -992,6 +995,7 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertIn("1. **Проблема 0** _(", text)
         self.assertIn("\n\n   ↳ Как исправить: Добавьте `<h1>`.", text)
         self.assertIn("клиенты 0/25", text)
+        self.assertIn("**Как считается оценка**", text)
         # Untranslated or incomplete answers are refused, so the caller shows the English details.
         english = [{k: i[k] for k in ("title", "detail", "fix")} for i in a["issues"]]
         for bad in (english, ru[:-1]):

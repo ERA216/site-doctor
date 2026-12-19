@@ -85,9 +85,24 @@ LABELS = {
         "share": "🔗 [Your report as a page]({url}): send it to whoever builds your site, re-check it after the fixes",
         "checked_luxor": "Checked live in Chrome on a Luxor cloud VM · desktop + phone-sized screen (390 px)",
         "checked_local": "Checked live in Chrome · desktop + phone-sized screen (390 px)",
-        "footer": "Reply **details** for every finding, ask me anything about it, or send another link. Was this useful? Reply 👍 or 👎.",
+        "footer": "Reply **details** for every finding and how the score adds up, ask me anything about it, or send another link. Was this useful? Reply 👍 or 👎.",
         "bands": {"healthy": "healthy", "needs work": "needs work", "struggling": "struggling", "critical": "critical"},
         "details_title": "All findings", "no_issues": "No problems found — nice work!",
+        "how_title": "How the score works",
+        "how_intro": "A weighted score: each area has its share of the 100 points, and every problem takes points off its own area "
+                     "(an area never goes below 0). Areas that cost you visitors weigh most.",
+        "area_info": {
+            "customers": "can visitors reach you or take the next step: contact details, one-tap call or chat, an action button on "
+                         "the first phone screen, prices. Which of these count depends on the kind of site (docs need no call button).",
+            "speed": "how fast the main content appears on a 4G phone (estimated from our Chrome timings), server response, "
+                     "page weight, number of requests, layout jumps.",
+            "mobile": "on a phone-sized screen (390 px): a viewport tag, nothing wider than the screen, readable text, "
+                      "buttons big enough to tap.",
+            "errors": "JavaScript errors, files that fail to load, broken links, an error status from the server.",
+            "basics": "page title, meta description, one main heading (H1), page language, a preview image for shares, "
+                      "image descriptions (alt).",
+            "security": "the site opens over HTTPS.",
+        },
         "fix_label": "Fix",
         "fix_points": "−{n} of 100, {impact}",
         "impact": {"high": "high impact", "medium": "medium impact", "low": "low impact"},
@@ -141,9 +156,23 @@ LABELS = {
         "share": "🔗 [Отчёт отдельной страницей]({url}): отправьте тому, кто делает ваш сайт, и перепроверьте после исправлений",
         "checked_luxor": "Проверено вживую в Chrome в облачной VM Luxor · компьютер + экран телефона (390 px)",
         "checked_local": "Проверено вживую в Chrome · компьютер + экран телефона (390 px)",
-        "footer": "Напишите **подробнее**, чтобы увидеть все находки, задайте вопрос или пришлите другую ссылку. Отчёт был полезен? Ответьте 👍 или 👎.",
+        "footer": "Напишите **подробнее**, чтобы увидеть все находки и как сложилась оценка, задайте вопрос или пришлите другую ссылку. Отчёт был полезен? Ответьте 👍 или 👎.",
         "bands": {"healthy": "всё хорошо", "needs work": "есть что улучшить", "struggling": "много проблем", "critical": "критично"},
         "details_title": "Все находки", "no_issues": "Проблем не найдено — отличная работа!",
+        "how_title": "Как считается оценка",
+        "how_intro": "Оценка взвешенная: у каждого раздела своя доля из 100 баллов, и каждая проблема снимает баллы в своём разделе "
+                     "(ниже 0 раздел не опускается). Больше всего весят разделы, из-за которых вы теряете посетителей.",
+        "area_info": {
+            "customers": "могут ли посетители связаться с вами или сделать следующий шаг: контакты, звонок или чат в одно касание, "
+                         "кнопка действия на первом экране телефона, цены. Что из этого проверяем, зависит от типа сайта (документации кнопка звонка не нужна).",
+            "speed": "как быстро основной контент появляется на телефоне с 4G (оценка по замерам в Chrome), ответ сервера, "
+                     "вес страницы, число запросов, прыжки вёрстки.",
+            "mobile": "на экране телефона (390 px): тег viewport, ничего не шире экрана, читаемый текст, кнопки, по которым легко попасть.",
+            "errors": "ошибки JavaScript, файлы, которые не загрузились, битые ссылки, код ошибки от сервера.",
+            "basics": "заголовок страницы, мета-описание, один главный заголовок (H1), язык страницы, картинка для превью, "
+                      "описания картинок (alt).",
+            "security": "сайт открывается по HTTPS.",
+        },
         "fix_label": "Как исправить",
         "fix_points": "−{n} из 100, {impact}",
         "impact": {"high": "сильно влияет", "medium": "влияет средне", "low": "мелочь"},
@@ -556,9 +585,11 @@ def render_details(last: dict, texts: list[dict] | None = None, labels: str = "e
         lines += [f"{idx}. **{text['title']}** _({area}, −{issue['penalty']})_", "",
                   f"   {text['detail']}", "",
                   f"   ↳ {L['fix_label']}: {text['fix']}", ""]
-    # Points per area out of its maximum, so the total score adds up for the reader.
-    areas = " · ".join(f"{L['areas'].get(k, k)} {v}/{AREA_MAX.get(k, '?')}" for k, v in last["analysis"]["areas"].items())
-    lines += ["", f"`{areas}`"]
+    # Points per area out of its maximum, and what each area measures, so the total adds up
+    # and every finding's area means something (@ivie, @pragna: "explain how points are scored").
+    lines += ["", f"**{L['how_title']}**", "", L["how_intro"], ""]
+    for k, v in last["analysis"]["areas"].items():
+        lines.append(f"- **{L['areas'].get(k, k)} {v}/{AREA_MAX.get(k, '?')}**: {L['area_info'].get(k, '')}")
     return protect_code("\n".join(lines))
 
 

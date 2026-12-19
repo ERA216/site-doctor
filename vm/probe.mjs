@@ -233,11 +233,17 @@ const BIZ_EVAL = (screenH) => {
   const ADDRESS_FIELD = /url|link|website|web site|domain|https?:|www\.|\.(com|org|net|io|app|dev)\b|адрес сайта|ссылк|сілтеме/i;
   const addressOnly = (f) => formFields(f).every((i) => i.type === "url"
     || ADDRESS_FIELD.test([i.name, i.id, i.placeholder, i.getAttribute("aria-label"), (i.labels && i.labels[0] ? i.labels[0].innerText : "")].join(" ")));
+  // A request form asks how to reach the visitor back (email, phone, name). A form without any
+  // such field is the tool's own input: @carrerable's prompt box ("Pulir mi prompt") got
+  // "add a phone" and "show prices" because its textarea counted as a request form.
+  const CONTACT_FIELD = /e-?mail|phone|tel\b|whats|name|имя|почт|телефон|номер|аты|пошта/i;
+  const asksContact = (f) => formFields(f).some((i) => i.type === "email" || i.type === "tel"
+    || CONTACT_FIELD.test([i.name, i.id, i.placeholder, i.autocomplete, i.getAttribute("aria-label"), (i.labels && i.labels[0] ? i.labels[0].innerText : "")].join(" ")));
   const toolForms = [];
   const leadForms = [...document.querySelectorAll("form")].filter((f) => {
     if (f.getAttribute("role") === "search" || f.querySelector('input[type="search"]')) return false;
     if (!formFields(f).length || !f.querySelector('button,input[type="submit"]')) return false;
-    if (addressOnly(f)) { toolForms.push(f); return false; }
+    if (addressOnly(f) || !asksContact(f)) { toolForms.push(f); return false; }
     return true;
   });
   // English words need \b ("try" must not match "country"); \b is ASCII-only, so Cyrillic stems go without it.
