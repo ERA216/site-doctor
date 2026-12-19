@@ -497,7 +497,10 @@ def analyze(data: dict, site_kind: str | None = None) -> dict:
                             "Open the browser console on the page and fix the listed errors."))
     page_urls = {(data.get("finalUrl") or "").rstrip("/"), (data.get("url") or "").rstrip("/")}
     # The page itself is reported through its HTTP status, not as a failed file.
-    failed = [f for f in (d.get("failedRequests") or []) if f.get("url", "").rstrip("/") not in page_urls]
+    # An API call answered 401/403 is "sign in first" for a logged-out visitor, not a missing file
+    # (@nanna5934: dallopay.com/.../account got "remove references to missing images").
+    failed = [f for f in (d.get("failedRequests") or []) if f.get("url", "").rstrip("/") not in page_urls
+              and not (f.get("type") in ("xhr", "fetch") and f.get("status") in (401, 403))]
     if failed:
         f0 = failed[0]
         what = f"HTTP {f0['status']}" if f0.get("status") else f0.get("error", "failed")

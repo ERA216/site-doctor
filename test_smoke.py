@@ -586,8 +586,10 @@ class WebApiTests(_FakeBrowserAndLLM):
         with patch.object(doctor, "_probe", side_effect=_docs):
             first = run("https://www.python.org")["text"]
             self.assertIn("Advice tuned for **an info site", first)
+            doctor._last["agent1typeuser"]["seconds"] = 9.7  # the check's own time
             retuned = run("it's a local business")
             self.assertIn("re-tuned for a local business", retuned["text"])
+            self.assertIn("· 9.7 s_", retuned["text"])  # a re-tune keeps it (@nanna5934)
             self.assertIn("(your choice)", retuned["text"])
             self.assertNotIn("Since your last check", retuned["text"])
             again = run("https://www.python.org")["text"]
@@ -631,6 +633,15 @@ class WebApiTests(_FakeBrowserAndLLM):
         self.assertNotIn("compare", switched)
         self.assertEqual(switched["vitals"]["customers"]["site_type"], "local")
         self.assertNotEqual(switched["id"], first["id"])
+        # @nanna5934: the re-tuned report kept "checked in 1.5 s" from the re-tune, not the check's time.
+        self.assertEqual(switched["seconds"], first["seconds"])
+        # A logged-out API call answered 401/403 is not a missing file; a missing image still is.
+        data = fake_probe("https://good.example.com", good=True)
+        data["desktop"]["failedRequests"] = [{"url": "https://good.example.com/api/account", "status": 401, "type": "fetch"},
+                                             {"url": "https://good.example.com/api/me", "status": 403, "type": "xhr"}]
+        self.assertFalse([i for i in report.analyze(data)["issues"] if "failed to load" in i["title"]])
+        data["desktop"]["failedRequests"].append({"url": "https://good.example.com/logo.png", "status": 404, "type": "image"})
+        self.assertTrue([i for i in report.analyze(data)["issues"] if i["title"] == "1 file failed to load"])
 
         # v8 (@alexchengfgg): every top fix carries the points its finding costs.
         for fix, finding in zip(switched["fixes"], report.top_findings(switched["issues"])):

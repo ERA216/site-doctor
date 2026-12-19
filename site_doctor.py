@@ -883,13 +883,16 @@ class SiteDoctor:
                 "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         LOGGER.info("Re-tune %s as %s", host, kind)
         rival = last.get("rival") or {}
+        # The report keeps the original check's time: a re-tune measures nothing (@nanna5934 saw
+        # "1.5 s" replace "10.8 s").
         return await self._complete(data, url, base, language, sender, started, 12.0, None, kind, retuned=True,
-                                    rival=rival.get("data"), rival_name=rival.get("name", ""))
+                                    rival=rival.get("data"), rival_name=rival.get("name", ""),
+                                    took=last.get("seconds"))
 
     async def _complete(self, data: dict, url: str, base: dict, language: str, sender: str, started: float,
                         deadline_s: float, previous_id: str | None, kind: str = "", retuned: bool = False,
                         compare: bool = True, rival: dict | None = None, rival_name: str = "",
-                        rival_failed: str = "", writeup: dict | None = None) -> dict:
+                        rival_failed: str = "", writeup: dict | None = None, took: float | None = None) -> dict:
         """Score, write up, save and render a successful probe (with a competitor's: compared)."""
         host = base["host"]
         analysis = analyze(data, kind or None)
@@ -916,10 +919,11 @@ class SiteDoctor:
                     data.get("timing") or "", (data.get("mobile") or {}).get("hops") or "",
                     data.get("cpus") or "", (data.get("links") or {}).get("checked"))
 
+        shown = took if took else seconds  # what the report says the check took
         first_report = self.last_report(sender) is None
         compact = {k: v for k, v in data.items() if not k.endswith("Jpeg")}
         record = {"url": data.get("finalUrl") or url, "data": compact, "analysis": analysis,
-                  "writeup": writeup, "language": language, "ts": time.time(),
+                  "writeup": writeup, "language": language, "ts": time.time(), "seconds": round(shown, 1),
                   # The competitor's measurements, so naming the site type re-tunes the comparison too.
                   **({"versus": vs, "rival": {"name": rival_name,
                                               "data": {k: v for k, v in rival.items() if not k.endswith("Jpeg")}}}
@@ -943,7 +947,7 @@ class SiteDoctor:
             "shots": data.get("shots") or {},
             "engine": engine,
             "model": writeup.get("model", "rules"),
-            "seconds": round(seconds, 1),
+            "seconds": round(shown, 1),
             **({"retuned": True} if retuned else {}),
             **({"versus": vs} if vs else {}),
             **({"versus_failed": {"rival": rival_name, "reason": rival_failed}} if rival_failed else {}),
@@ -955,7 +959,7 @@ class SiteDoctor:
             await asyncio.to_thread(reports_store.save_memory, reports_store.owner_key(sender), record)
         except (OSError, TypeError, ValueError) as exc:
             LOGGER.warning("Chat memory not saved: %s", str(exc)[:160])
-        text = render_report(data, analysis, writeup, language, seconds,
+        text = render_report(data, analysis, writeup, language, shown,
                              compare=report.get("compare"), share_url=share_url, explain_score=first_report)
         L = LABELS["en" if writeup.get("model") == "rules" else _labels_key(language)]
         if retuned:
