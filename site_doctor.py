@@ -41,6 +41,7 @@ from report import (
     blocked_by_bot_protection,
     candidate_models,
     llm_text,
+    server_problem,
     translate_findings,
     unreachable_reason,
     versus,
@@ -142,7 +143,8 @@ LABELS = {
         "vs_fair_any": "_Both sites were opened in the same Chrome, seconds apart, and scored by the same rules._",
         "vs_failed": "🆚 Couldn't open {rival} for the comparison ({why}), so here is your site on its own. Try the comparison again in a minute.",
         "vs_why": {"dns": "the domain does not resolve", "ssl": "an SSL certificate problem", "refused": "the server refused",
-                   "timeout": "it did not load in time", "other": "it did not open", "blocked": "it blocks automated visits"},
+                   "timeout": "it did not load in time", "other": "it did not open", "blocked": "it blocks automated visits",
+                   "down": "its server answered with an error", "auth": "it asks for a password"},
     },
     "ru": {
         "score": "Оценка здоровья", "fixes": "Топ-3 исправления", "no_fixes": "Исправлять нечего: ни одна наша проверка не сняла с сайта баллы.", "vitals": "Показатели",
@@ -212,7 +214,8 @@ LABELS = {
         "vs_fair_any": "_Оба сайта открыты в одном Chrome с разницей в несколько секунд и оценены по одним правилам._",
         "vs_failed": "🆚 Не удалось открыть {rival} для сравнения ({why}), поэтому ниже только ваш сайт. Попробуйте сравнить ещё раз через минуту.",
         "vs_why": {"dns": "домен не находится", "ssl": "проблема с SSL-сертификатом", "refused": "сервер отказал",
-                   "timeout": "не загрузился вовремя", "other": "не открылся", "blocked": "закрыт от автоматических визитов"},
+                   "timeout": "не загрузился вовремя", "other": "не открылся", "blocked": "закрыт от автоматических визитов",
+                   "down": "его сервер ответил ошибкой", "auth": "он просит пароль"},
     },
 }
 
@@ -244,6 +247,8 @@ UNREACHABLE = {
         "refused": "The server refused the connection — the site is down for everyone right now. Check your hosting.",
         "timeout": "The site did not answer within the time limit. Either it is very slow (phone visitors would give up too: check your hosting and page weight) or it is holding back repeated automated checks. Try again in a few minutes.",
         "other": "The site could not be opened in a real browser.",
+        "down": "The server answered with an error page instead of the site: visitors see the same error right now. Check your hosting or the site's code, then check again.",
+        "auth": "This page asks for a password, so visitors without one cannot see it. Send the address of a public page.",
         "title": "Couldn’t open",
     },
     "ru": {
@@ -252,6 +257,8 @@ UNREACHABLE = {
         "refused": "Сервер отказал в подключении — сайт сейчас не работает ни у кого. Проверьте хостинг.",
         "timeout": "Сайт не ответил за отведённое время. Либо он очень медленный (посетители с телефонов тоже не дождутся: проверьте хостинг и вес страницы), либо притормаживает частые автоматические проверки. Попробуйте ещё раз через несколько минут.",
         "other": "Не удалось открыть сайт в настоящем браузере.",
+        "down": "Сервер ответил страницей с ошибкой вместо сайта: посетители сейчас видят то же самое. Проверьте хостинг или код сайта и проверьте ещё раз.",
+        "auth": "Эта страница просит пароль, поэтому посетители без него её не видят. Пришлите адрес открытой страницы.",
         "title": "Не удалось открыть",
     },
 }
@@ -640,6 +647,13 @@ FEEDBACK_REPLY = {
            "none": "Пока нечего оценивать: сначала пришлите ссылку на сайт."},
 }
 NOTE_WINDOW_S = 600
+# A question about the last check when the language model does not answer in time.
+MODEL_DOWN = {
+    "en": "I could not answer that in time just now: please ask again in a minute. Meanwhile, here is everything "
+          "the last check measured.",
+    "ru": "Сейчас не успел ответить на вопрос: спросите ещё раз через минуту. А пока вот всё, что измерила "
+          "последняя проверка.",
+}
 
 
 DETAIL_WORDS = {"details", "detail", "more", "all", "full", "подробнее", "подробно", "детали", "все", "толығырақ"}
@@ -659,12 +673,24 @@ def is_comparison(text: str) -> bool:
     return bool(extract_url(text)) and len(extract_urls(text)) == 2
 
 
+class BrowserBusy(BrowserUnavailable):
+    """Every Chrome slot is taken (checks from the page and from the chat share them)."""
+
+
+# How long a check may wait for a free Chrome before it answers "busy": a check that waits
+# longer would not fit its own time limit anyway.
+SLOT_WAIT_S = 4.0
+
+
 class SiteDoctor:
     def __init__(self) -> None:
         self.mode = os.getenv("BROWSER_BACKEND", "auto").strip().lower() or "auto"
         self.luxor = LUXOR
         self.local = LocalBrowser()
         self._last: OrderedDict[str, dict] = OrderedDict()
+        # At most this many Chromes at once, for the web page and the chat together: the small
+        # hosting plan does not fit more (each check opens one Chrome; a comparison, two in a row).
+        self._browser_slots = threading.BoundedSemaphore(max(1, _int_env("WEB_MAX_PARALLEL", 2)))
 
     def start(self) -> None:
         """Warm up the browser in the background, so the first real visitor after a restart does
@@ -698,6 +724,19 @@ class SiteDoctor:
         return "unavailable"
 
     async def _probe(self, url: str, budget_ms: int) -> dict:
+        # Wait for a free Chrome without blocking the event loop. Polling (not a thread blocked in
+        # acquire) keeps it safe to cancel: a cancelled wait can never take a slot and keep it.
+        waited = time.monotonic() + SLOT_WAIT_S
+        while not self._browser_slots.acquire(blocking=False):
+            if time.monotonic() >= waited:
+                raise BrowserBusy("all browser slots are busy")
+            await asyncio.sleep(0.1)
+        try:
+            return await self._probe_now(url, budget_ms)
+        finally:
+            self._browser_slots.release()
+
+    async def _probe_now(self, url: str, budget_ms: int) -> dict:
         if self.mode != "local" and self.luxor.ready:
             try:
                 data = await asyncio.to_thread(self.luxor.probe, url, budget_ms)
@@ -803,6 +842,15 @@ class SiteDoctor:
                     "status": "unreachable", "engine": engine,
                     "report": {**base, "status": "unreachable", "reason": reason, "engine": engine,
                                "message": UNREACHABLE[lk][reason], "error": (data.get("error") or "")[:200]}}
+        problem = server_problem(data)
+        if problem and not blocked_by_bot_protection(data):
+            # An outage (5xx) or a password (401) is what visitors get too, not a bot wall.
+            LOGGER.info("Server error page at %s: HTTP %s", base["host"], data.get("status"))
+            message = f"{UNREACHABLE[lk][problem]} (HTTP {data.get('status')})"
+            return {"text": f"### 🩺 Site Doctor: {UNREACHABLE[lk]['title']} {base['host']} 🔴\n\n{message}",
+                    "model": "rules", "status": "unreachable", "engine": engine,
+                    "report": {**base, "status": "unreachable", "reason": problem, "engine": engine,
+                               "message": message, "http_status": data.get("status")}}
         if blocked_by_bot_protection(data):
             return {"text": render_blocked(data, url, language), "model": "rules", "status": "blocked", "engine": engine,
                     "report": {**base, "status": "blocked", "engine": engine, "http_status": data.get("status"),
@@ -846,7 +894,10 @@ class SiteDoctor:
             theirs = TimeoutError("no time left for the competitor")
         else:
             try:
-                theirs = await self._probe(rival_url, max(4000, min(7000, left_ms)))
+                # A hard limit too: their browser may start slowly or run past its budget, and the
+                # whole comparison must not hit the outer limit and lose your finished report.
+                theirs = await asyncio.wait_for(self._probe(rival_url, max(4000, min(7000, left_ms))),
+                                                timeout=left_ms / 1000 + 2.0)
             except Exception as exc:  # noqa: BLE001 - their site failing must not lose your report
                 theirs = exc
         why = ""
@@ -856,6 +907,8 @@ class SiteDoctor:
             why = unreachable_reason(theirs)
         elif blocked_by_bot_protection(theirs):
             why = "blocked"
+        elif server_problem(theirs):
+            why = server_problem(theirs)
         if why:
             LOGGER.info("Rival %s not measured: %s (%s)", rival, why,
                         str(theirs)[:160] if isinstance(theirs, BaseException) else (theirs.get("error") or "")[:160])
@@ -1050,7 +1103,13 @@ class SiteDoctor:
                 "local, shop, app or info.\n\n"
                 "CHECK RESULT:\n" + json.dumps(context, ensure_ascii=False)
             )
-            result = await asyncio.to_thread(llm_text, system, user_text, 9.0, history)
+            try:
+                result = await asyncio.to_thread(llm_text, system, user_text, 9.0, history)
+            except Exception as exc:  # noqa: BLE001 - a busy model is not the website's fault
+                # Without this, a model timeout reached the chat as "the website did not finish loading".
+                LOGGER.warning("Question not answered by the model: %s: %s", type(exc).__name__, str(exc)[:160])
+                return {"text": MODEL_DOWN[_labels_key(language)] + "\n\n" + render_details(last),
+                        "model": "rules", "status": "completed"}
             return {"text": protect_code(result["text"]), "model": result["model"], "status": "completed"}
         return {"text": HELP[_labels_key(language)], "model": "rules", "status": "help"}
 

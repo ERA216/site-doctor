@@ -13,6 +13,10 @@
 //   SD_SEQUENTIAL=1  run the desktop and phone passes one after another
 //              (lower peak memory on small hosts)
 import os from "os";
+import dns from "node:dns";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 
@@ -83,17 +87,135 @@ function cleanupOldRuns() {
 const short = (s, n = 160) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 
+// ---------- Private-network guard ----------
+// The page we open is public (checked before the probe starts), but it can redirect, embed or
+// link to the server's own network (127.0.0.1, 10.x, the host's internal names). Every
+// connection Chrome makes goes through a small proxy in this process, and every link check
+// uses the same lookup: both connect only to public addresses, to the address they checked
+// (so a name cannot switch to a private address between the check and the connection).
+function v4Private(ip) {
+  const p = ip.split(".").map(Number);
+  if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b, c] = p;
+  return a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168) || (a === 192 && b === 0 && (c === 0 || c === 2))
+    || (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
+}
+function privateIp(raw) {
+  let ip = String(raw || "").replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
+  if (net.isIPv4(ip)) return v4Private(ip);
+  if (!net.isIPv6(ip)) return true;
+  ip = new URL(`http://[${ip}]/`).hostname.slice(1, -1);  // canonical form (::1, ::ffff:7f00:1)
+  const embedded = ip.match(/^(?:::ffff:|64:ff9b::)(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/);
+  if (embedded) {
+    if (embedded[1]) return v4Private(embedded[1]);
+    const hi = parseInt(embedded[2], 16), lo = parseInt(embedded[3], 16);
+    return v4Private(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return ip.startsWith("::") || /^(f[cd]|fe[89ab]|ff)/.test(ip) || ip.startsWith("2001:db8:");
+}
+const blockedHosts = new Set();
+function blockedError(host) {
+  if (blockedHosts.size < 5) blockedHosts.add(short(host, 80));
+  out.blockedPrivate = [...blockedHosts];
+  return Object.assign(new Error(`private address blocked: ${host}`), { code: "EBLOCKED" });
+}
+const bareHost = (h) => String(h || "").replace(/^\[|\]$/g, "");
+// dns.lookup that refuses a name if any of its addresses is private.
+function safeLookup(host, opts, cb) {
+  if (typeof opts === "function") { cb = opts; opts = {}; }
+  opts = typeof opts === "number" ? { family: opts } : (opts || {});
+  dns.lookup(host, { all: true }, (err, addrs) => {
+    if (err) return cb(err);
+    if (!addrs.length || addrs.some((a) => privateIp(a.address))) return cb(blockedError(host));
+    if (opts.all) return cb(null, addrs);
+    const a = (opts.family ? addrs.find((x) => x.family === opts.family) : null) || addrs[0];
+    cb(null, a.address, a.family);
+  });
+}
+// An IP written in the address skips the lookup: check it directly.
+const literalBlocked = (host) => net.isIP(bareHost(host)) !== 0 && privateIp(host);
+
+function startGuardProxy() {
+  const server = http.createServer((req, res) => {
+    // Plain http:// requests arrive with the full address.
+    let u;
+    try { u = new URL(req.url); } catch { res.writeHead(400); res.end(); return; }
+    if (u.protocol !== "http:" || literalBlocked(u.hostname)) {
+      if (u.protocol === "http:") blockedError(u.hostname);
+      req.socket.destroy();
+      return;
+    }
+    const headers = { ...req.headers };
+    delete headers["proxy-connection"];
+    delete headers["proxy-authorization"];
+    const up = http.request({
+      host: bareHost(u.hostname), port: Number(u.port) || 80, path: u.pathname + u.search,
+      method: req.method, headers, lookup: safeLookup, agent: false,
+    }, (r) => {
+      res.writeHead(r.statusCode || 502, r.rawHeaders);
+      r.pipe(res);
+    });
+    up.on("error", () => { if (res.headersSent) res.destroy(); else req.socket.destroy(); });
+    req.on("error", () => up.destroy());
+    req.pipe(up);
+  });
+  // https:// (and WebSockets): a tunnel to host:port.
+  server.on("connect", (req, sock, head) => {
+    const m = String(req.url).match(/^\[([^\]]+)\]:(\d+)$/) || String(req.url).match(/^([^:]+):(\d+)$/);
+    sock.on("error", () => {});
+    if (!m) { sock.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
+    if (literalBlocked(m[1])) { blockedError(m[1]); sock.destroy(); return; }
+    const up = net.connect({ host: m[1], port: Number(m[2]), lookup: safeLookup });
+    let open = false;
+    up.once("connect", () => {
+      open = true;
+      sock.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head?.length) up.write(head);
+      up.pipe(sock);
+      sock.pipe(up);
+    });
+    up.on("error", () => { if (open) sock.destroy(); else sock.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"); });
+    sock.on("close", () => up.destroy());
+  });
+  server.on("clientError", (e, sock) => sock.destroy());
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => { server.unref(); resolve(server.address().port); });
+  });
+}
+
+// One request (HEAD or GET) through the guarded lookup; the body is never read.
+function requestOnce(url, method, ua, signal) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    if (literalBlocked(u.hostname)) { reject(blockedError(u.hostname)); return; }
+    const mod = u.protocol === "https:" ? https : http;
+    const req = mod.request(u, { method, headers: { "user-agent": ua, accept: "*/*" }, lookup: safeLookup, signal }, (res) => {
+      resolve({ status: res.statusCode || 0, location: res.headers.location || "" });
+      res.destroy();
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 async function checkLink(url, ua) {
-  const opts = (method) => ({ method, redirect: "follow", signal: AbortSignal.timeout(2500), headers: { "user-agent": ua } });
+  const signal = AbortSignal.timeout(3500);
   try {
-    let r = await fetch(url, opts("HEAD"));
-    if (r.status >= 400) {  // many servers mishandle HEAD: confirm with a real GET
-      r = await fetch(url, opts("GET"));
-      try { await r.body?.cancel(); } catch { /* ignore */ }
+    let cur = url, r = null;
+    for (let hop = 0; hop < 6; hop++) {
+      r = await requestOnce(cur, "HEAD", ua, signal);
+      if (r.status >= 400) r = await requestOnce(cur, "GET", ua, signal);  // many servers mishandle HEAD: confirm with a real GET
+      if (r.status < 300 || r.status >= 400 || !r.location) break;
+      const next = new URL(r.location, cur).href;  // every redirect hop goes through the same check
+      if (!/^https?:/i.test(next)) break;
+      cur = next;
     }
     return { url, status: r.status };
   } catch (e) {
-    const code = e?.name === "TimeoutError" ? "timeout" : (e?.cause?.code || e?.name || "error");
+    const code = /AbortError|TimeoutError/.test(e?.name || "") ? "timeout" : (e?.code || e?.cause?.code || e?.name || "error");
     return { url, status: 0, error: code };
   }
 }
@@ -382,7 +504,7 @@ const BIZ_EVAL = (screenH) => {
 
 // ---------- Desktop pass: speed, weight, errors, SEO, links ----------
 async function desktopPass(browser, ua, sharedCtx = null) {
-  const ctx = sharedCtx || await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: ua, locale: "en-US" });
+  const ctx = sharedCtx || await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: ua, locale: "en-US", ...CTX_PROXY });
   let page;
   try {
     page = await ctx.newPage();
@@ -452,7 +574,8 @@ async function desktopPass(browser, ua, sharedCtx = null) {
     out.status = resp ? resp.status() : null;
     if (!resp && (!finalUrl || finalUrl.startsWith("chrome-error://") || finalUrl === "about:blank")) {
       out.unreachable = true;
-      out.error = out.desktop.navError || "page did not load";
+      out.error = blockedHosts.size ? "blocked: the page leads to a private network address"
+        : (out.desktop.navError || "page did not load");
       return null;
     }
     await page.waitForTimeout(200);
@@ -616,7 +739,7 @@ async function contactsBelowFold(mp) {
 // ---------- Mobile pass: layout on a 390 px phone ----------
 async function mobilePass(browser, ua) {
   const mctx = await browser.newContext({
-    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: ua, locale: "en-US",
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: ua, locale: "en-US", ...CTX_PROXY,
   });
   try {
     const mp = await mctx.newPage();
@@ -641,11 +764,16 @@ async function mobilePass(browser, ua) {
 }
 
 let browser;
+// Chrome reaches the web only through the guard proxy (loopback included: "<-loopback>").
+let CTX_PROXY = {};
 try {
+  const proxy = { server: `http://127.0.0.1:${await startGuardProxy()}`, bypass: "<-loopback>" };
+  if (!LAUNCH) CTX_PROXY = { proxy };  // the always-on Chrome (CDP): per context
   browser = LAUNCH
     ? await chromium.launch({
         headless: true,
         args: LAUNCH_ARGS,
+        proxy,
         ...(LAUNCH === "bundled" ? {} : { executablePath: LAUNCH }),
       })
     : await chromium.connectOverCDP("http://127.0.0.1:9222", { timeout: 4000 });
@@ -659,7 +787,7 @@ try {
 
   let linkPromise;
   if (SEQUENTIAL) {
-    const shared = await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: desktopUA, locale: "en-US" });
+    const shared = await browser.newContext({ viewport: { width: 1366, height: 850 }, userAgent: desktopUA, locale: "en-US", ...CTX_PROXY });
     linkPromise = (await desktopPass(browser, desktopUA, shared))?.links;
     // Link checks first, then the phone pass: on a small server (Railway, shared CPU) running
     // them side by side slowed the phone page down so much that its screenshot was lost.

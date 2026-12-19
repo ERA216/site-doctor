@@ -290,6 +290,59 @@ class SiteDoctorAgentTests(_FakeBrowserAndLLM):
         self.assertIn("model: rules", reply)
         self.assertIn("Top 3 fixes", reply)
 
+    def test_question_when_model_is_down_is_not_a_site_timeout(self) -> None:
+        sender = "agent1qmodeldown"
+        self.ask("check https://shop.example.com", sender=sender)
+        self.mock.llm_status = 503
+        answer = self.ask("How do I make the images lighter?", sender=sender)
+        self.assertNotIn("did not finish loading", answer)
+        self.assertIn("could not answer that in time", answer)
+        self.assertIn("All findings", answer)
+
+    def test_slow_competitor_keeps_your_report(self) -> None:
+        async def _rival_hangs(url: str, budget_ms: int) -> dict:
+            if "good" in url:
+                await asyncio.sleep(60)
+            return fake_probe(url)
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_rival_hangs):
+            reply = asyncio.run(agent.handle_user_query("shop.example.com good.example.com", sender="agent1qslowrival",
+                                                        track_usage=False, sla_seconds=9.0))
+        self.assertIn("### 🩺 Site Doctor: shop.example.com", reply)
+        self.assertIn("(it did not load in time)", reply)
+
+    def test_server_error_page_is_an_outage_not_a_bot_wall(self) -> None:
+        async def _down(url: str, budget_ms: int) -> dict:
+            data = fake_probe(url)
+            data["status"] = 503
+            data["seo"]["textLength"] = 120
+            return data
+
+        with patch.object(agent.DOCTOR, "_probe", side_effect=_down):
+            reply = self.ask("check https://shop.example.com", sender="agent1qdown")
+        self.assertIn("error page instead of the site", reply)
+        self.assertIn("HTTP 503", reply)
+        self.assertNotIn("automated", reply)
+
+    def test_all_browsers_busy(self) -> None:
+        self._probe_patch.stop()
+        doctor = site_doctor.SiteDoctor()
+        doctor._browser_slots = threading.BoundedSemaphore(1)
+        doctor._browser_slots.acquire()  # someone else's check holds the only Chrome
+        try:
+            with patch.object(site_doctor, "SLOT_WAIT_S", 0.3), patch.object(agent, "DOCTOR", doctor):
+                reply = asyncio.run(agent.handle_user_query("check https://shop.example.com", sender="agent1qbusy",
+                                                            track_usage=False, sla_seconds=5.0))
+        finally:
+            self._probe_patch.start()
+        self.assertIn("Busy Right Now", reply)
+
+    def test_chat_rate_limit_per_sender(self) -> None:
+        agent._CHAT_RECENT.clear()
+        results = [agent._chat_rate_limited("agent1qflood") for _ in range(agent.CHAT_PER_MINUTE + 1)]
+        self.assertEqual(results.count(True), 1)
+        self.assertFalse(agent._chat_rate_limited("agent1qsomeoneelse"))
+
     def test_russian_request_gets_russian_labels(self) -> None:
         reply = self.ask("Проверь мой сайт shop.example.com пожалуйста")
         self.assertIn("Оценка здоровья", reply)
@@ -742,6 +795,16 @@ class WebApiTests(_FakeBrowserAndLLM):
             codes = [self.call("/api/check?url=good.example.com")[0] for _ in range(3)]
         self.assertEqual(codes, [200, 200, 429])
 
+    def test_client_key_ignores_made_up_forwarded_for(self) -> None:
+        def key(headers: dict) -> str:
+            return web_api._client_key(SimpleNamespace(headers=headers, client_address=("10.0.0.9", 5000)))
+
+        # The visitor can put anything first in X-Forwarded-For; the proxy adds the real address last.
+        self.assertEqual(key({"X-Forwarded-For": "1.1.1.1, 203.0.113.7"}), key({"X-Forwarded-For": "9.9.9.9, 203.0.113.7"}))
+        self.assertEqual(key({"X-Real-IP": "203.0.113.7", "X-Forwarded-For": "8.8.8.8"}),
+                         key({"X-Real-IP": "203.0.113.7", "X-Forwarded-For": "4.4.4.4"}))
+        self.assertNotEqual(key({"X-Real-IP": "203.0.113.7"}), key({"X-Real-IP": "203.0.113.8"}))
+
     def test_cors_preflight(self) -> None:
         status, _, headers = self.call("/api/check", method="OPTIONS")
         self.assertEqual(status, 204)
@@ -847,6 +910,16 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertEqual(cmp["new"], ["No prices shown"])
         self.assertEqual(cmp["still"], 2)
         self.assertIsNone(reports_store.compare({**prev, "host": "b.kz"}, cur))  # another site: no comparison
+        # A finding whose wording changes with the number (1 error → 3 errors, "at least", blank screen)
+        # is the same finding, not "fixed" plus "new".
+        worse = reports_store.compare(
+            {**prev, "issues": [{"area": "errors", "title": "1 JavaScript error"},
+                                {"area": "speed", "title": "Heavy page: at least 2.6 MB"},
+                                {"area": "speed", "title": "Main content appears after 3.1 s"}]},
+            {**cur, "issues": [{"area": "errors", "title": "3 JavaScript errors"},
+                               {"area": "speed", "title": "Heavy page: 3.1 MB"},
+                               {"area": "speed", "title": "Screen stays blank for over 8.0 s"}]})
+        self.assertEqual((worse["fixed"], worse["new"], worse["still"]), ([], [], 3))
         text = site_doctor.render_report(fake_probe("http://a.kz"), report.analyze(fake_probe("http://a.kz")),
                                          {"verdict": "V.", "model": "test", "fixes": []}, "Russian", 9.0,
                                          compare=cmp, share_url="https://sd.example/report/abcdefghijkl")
@@ -1094,6 +1167,13 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertTrue(report.blocked_by_bot_protection({"status": 202, "seo": {"title": "", "textLength": 1100}}))
         self.assertFalse(report.blocked_by_bot_protection({"status": 202, "seo": {"title": "Shop", "textLength": 900}}))
         self.assertFalse(report.blocked_by_bot_protection({"status": 200, "seo": {"title": "Cafe", "textLength": 9000}}))
+        # An outage or a password page is what visitors see too: not a bot wall.
+        self.assertFalse(report.blocked_by_bot_protection({"status": 503, "seo": {"title": "503 Service Unavailable", "textLength": 60}}))
+        self.assertFalse(report.blocked_by_bot_protection({"status": 401, "seo": {"title": "", "textLength": 20}}))
+        self.assertTrue(report.blocked_by_bot_protection({"status": 503, "seo": {"title": "Just a moment...", "textLength": 60}}))
+        self.assertEqual(report.server_problem({"status": 502}), "down")
+        self.assertEqual(report.server_problem({"status": 401}), "auth")
+        self.assertEqual(report.server_problem({"status": 200}), "")
 
     def test_language_detection(self) -> None:
         self.assertEqual(site_doctor.detect_language("check my site"), "English")

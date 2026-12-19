@@ -275,7 +275,7 @@ input:focus-visible,button:focus-visible{outline:3px solid rgba(20,33,61,.3)}
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </div>
     <div class="exam">
-      <figure class="phone"><img id="rxShot" src="/sample/bluebottle-mobile.jpg" width="390" height="844" alt="" data-alt="phoneAlt"></figure>
+      <figure class="phone"><img id="rxShot" src="/sample/bluebottle-mobile.jpg" width="390" height="844" alt=""></figure>
       <section class="rx writing" id="rx" aria-labelledby="rxT">
         <h2 class="rx-mark" id="rxT"><span aria-hidden="true">R<i>x</i></span><span class="sr" data-t="rxT">Diagnosis</span></h2>
         <dl>
@@ -327,7 +327,7 @@ input:focus-visible,button:focus-visible{outline:3px solid rgba(20,33,61,.3)}
 <script>
 // Page texts in the visitor's language (the select switches them; reports keep their own language).
 const UI = {
-  en: {examine: "Examine my site", rxT: "Diagnosis", rxPatient: "Patient", rxDate: "Examined", langT: "Language", leadD: "Send a link. We examine it in real Chrome, on a laptop and a phone, and write a short diagnosis with the 3 fixes that matter most.", heroT: "See your website the way your customers do", chip1: "Real Chrome, not a code scan", chip2: "Desktop + phone screenshots", chip3: "~10 s · free · no sign-up", phoneCap: "A real phone screenshot from a check", phoneAlt: "Phone screenshot of bluebottlecoffee.com taken by Site Doctor",
+  en: {examine: "Examine my site", rxT: "Diagnosis", rxPatient: "Patient", rxDate: "Examined", langT: "Language", leadD: "Send a link. We examine it in real Chrome, on a laptop and a phone, and write a short diagnosis with the 3 fixes that matter most.", heroT: "See your website the way your customers do", chip1: "Real Chrome, not a code scan", chip2: "Desktop + phone screenshots", chip3: "~10 s · free · no sign-up", phoneCap: "A real phone screenshot from a check", phoneAlt: "Phone screenshot of {host} taken by Site Doctor",
        lead: "Send any website link. In about 10 seconds Site Doctor opens it in real Chrome, on a desktop and on a phone-sized screen, and tells you what costs you visitors and sales: can people call or buy, what is slow or broken, and the 3 fixes that matter most.",
        try: "Check a website (no sign-up)", check: "Check",
        hint: "Public websites only. Up to 6 checks a minute. Or chat with the agent in", hint2: "(sign-in required there) and ask follow-up questions.",
@@ -349,7 +349,7 @@ const UI = {
        how5: "Fixed rules turn the measurements into the score: each problem takes off set points, and the same page always gets the same score. An AI model only writes the plain-language summary; it never sets the score.",
        logT: "Built with the people who tried it", logIntro: "12 versions in 3 days, almost all from testers' reviews on Merry Shipmas. Newest first.", logFrom: "From",
        log: ["Every detailed report explains how the score adds up. Prompt and text tools count as apps. A logged-out API call is no longer a “missing file”.", "Tools with a form count as apps. One fix per real finding, none made up.", "Any large filled button on the first screen counts as a call to action.", "Compare your site with a competitor’s, scored by the same rules.", "Every fix shows the points it costs. Switching the site type re-tunes the same check in place.", "Score bars are coloured by points lost out of 100, with the reason underneath.", "Detects the kind of site, so a docs site is not told to add a call button. One word changes it.", "Each score bar says what its area is worth. Rate any report 👍/👎. The same top 3 fixes every run.", "Phone and price examples in the site’s country format. No buyer advice for sites that sell nothing.", "This page: a sample report and checks with no sign-in (a tester got stuck at the chat sign-up).", "Customers check: can a phone visitor call, chat or buy.", "Live on ASI:One: checks a site in real Chrome on desktop and phone."]},
-  ru: {examine: "Осмотреть сайт", rxT: "Диагноз", rxPatient: "Пациент", rxDate: "Осмотр", langT: "Язык", leadD: "Пришлите ссылку. Мы осмотрим сайт в настоящем Chrome, на ноутбуке и на телефоне, и напишем короткий диагноз с 3 главными исправлениями.", heroT: "Посмотрите на свой сайт глазами клиентов", chip1: "Настоящий Chrome, а не разбор кода", chip2: "Скриншоты компьютера и телефона", chip3: "~10 с · бесплатно · без регистрации", phoneCap: "Настоящий скриншот с телефона из проверки", phoneAlt: "Скриншот bluebottlecoffee.com на телефоне, снятый Site Doctor",
+  ru: {examine: "Осмотреть сайт", rxT: "Диагноз", rxPatient: "Пациент", rxDate: "Осмотр", langT: "Язык", leadD: "Пришлите ссылку. Мы осмотрим сайт в настоящем Chrome, на ноутбуке и на телефоне, и напишем короткий диагноз с 3 главными исправлениями.", heroT: "Посмотрите на свой сайт глазами клиентов", chip1: "Настоящий Chrome, а не разбор кода", chip2: "Скриншоты компьютера и телефона", chip3: "~10 с · бесплатно · без регистрации", phoneCap: "Настоящий скриншот с телефона из проверки", phoneAlt: "Скриншот {host} на телефоне, снятый Site Doctor",
        lead: "Пришлите ссылку на любой сайт. Примерно за 10 секунд Site Doctor откроет его в настоящем Chrome, на компьютере и на экране телефона, и скажет, из-за чего вы теряете посетителей и продажи: могут ли люди позвонить или купить, что медленно или сломано, и 3 самых важных исправления.",
        try: "Проверить сайт (без регистрации)", check: "Проверить",
        hint: "Только публичные сайты. До 6 проверок в минуту. Или спросите агента в чате", hint2: "(там нужен вход) и задавайте вопросы по отчёту.",
@@ -371,7 +371,7 @@ const UI = {
        how5: "Оценку из измерений считают постоянные правила: каждая проблема снимает фиксированное число баллов, и одна и та же страница всегда получает одну и ту же оценку. ИИ только пишет понятный текст и никогда не ставит оценку.",
        logT: "Сделано вместе с теми, кто попробовал", logIntro: "12 версий за 3 дня, почти все — по отзывам тестеров на Merry Shipmas. Сначала новые.", logFrom: "По отзыву",
        log: ["Каждый подробный отчёт объясняет, как сложилась оценка. Инструменты для промптов и текста считаются сервисами. Запрос к API без входа больше не «незагрузившийся файл».", "Инструменты с формой считаются сервисами. Одно исправление на каждую настоящую находку, без выдуманных.", "Любая крупная залитая кнопка на первом экране считается кнопкой действия.", "Сравнение вашего сайта с сайтом конкурента по одним и тем же правилам.", "У каждого исправления указано, сколько баллов оно стоит. Смена типа сайта пересчитывает ту же проверку.", "Полоски оценки окрашены по баллам, потерянным из 100, а под ними указана причина.", "Определяет тип сайта, поэтому сайту документации не советуют кнопку звонка. Тип меняется одним словом.", "Под каждой полоской указан вес раздела. Любой отчёт можно оценить 👍/👎. Одни и те же 3 главных исправления при каждой проверке.", "Примеры телефона и цены в формате страны сайта. Никаких советов для покупателей сайтам, которые ничего не продают.", "Эта страница: пример отчёта и проверка без входа (тестер застрял на регистрации в чате).", "Проверка «Клиенты»: может ли посетитель с телефона позвонить, написать или купить.", "Запуск в ASI:One: проверка сайта в настоящем Chrome на компьютере и телефоне."]},
-  kk: {examine: "Сайтты тексеру", rxT: "Диагноз", rxPatient: "Науқас", rxDate: "Тексерілді", langT: "Тіл", leadD: "Сілтеме жіберіңіз. Біз сайтты нағыз Chrome-да, ноутбук пен телефонда тексеріп, ең маңызды 3 түзетуі бар қысқа диагноз жазамыз.", heroT: "Сайтыңызды клиенттеріңіздің көзімен көріңіз", chip1: "Нағыз Chrome, код талдауы емес", chip2: "Компьютер мен телефон скриншоттары", chip3: "~10 с · тегін · тіркелусіз", phoneCap: "Тексерістен алынған нағыз телефон скриншоты", phoneAlt: "Site Doctor түсірген bluebottlecoffee.com телефон скриншоты",
+  kk: {examine: "Сайтты тексеру", rxT: "Диагноз", rxPatient: "Науқас", rxDate: "Тексерілді", langT: "Тіл", leadD: "Сілтеме жіберіңіз. Біз сайтты нағыз Chrome-да, ноутбук пен телефонда тексеріп, ең маңызды 3 түзетуі бар қысқа диагноз жазамыз.", heroT: "Сайтыңызды клиенттеріңіздің көзімен көріңіз", chip1: "Нағыз Chrome, код талдауы емес", chip2: "Компьютер мен телефон скриншоттары", chip3: "~10 с · тегін · тіркелусіз", phoneCap: "Тексерістен алынған нағыз телефон скриншоты", phoneAlt: "Site Doctor түсірген {host} телефон скриншоты",
        lead: "Кез келген сайттың сілтемесін жіберіңіз. Шамамен 10 секундта Site Doctor оны нағыз Chrome-да, компьютерде және телефон экранында ашып, келушілер мен сатылымды неден жоғалтатыныңызды айтады: адамдар қоңырау шала ала ма, сатып ала ма, не баяу не бұзылған, және ең маңызды 3 түзету.",
        try: "Сайтты тексеру (тіркелусіз)", check: "Тексеру",
        hint: "Тек жария сайттар. Минутына 6 тексеруге дейін. Немесе агентке чатта жазыңыз:", hint2: "(онда кіру керек) және есеп бойынша сұрақ қойыңыз.",
@@ -439,7 +439,7 @@ const LABELS = {
             ahead: p => `🎯 You are ahead. The fixes below (up to +${p}) widen the lead.`,
             fair: name => `Both sites were opened in the same Chrome, seconds apart, and scored by the same rules${name ? ` (${name})` : ""}.`,
             failed: (b, why) => `🆚 Couldn't open ${b} for the comparison (${why}), so here is your site on its own. Try the comparison again in a minute.`,
-            why: {dns: "the domain does not resolve", ssl: "an SSL certificate problem", refused: "the server refused", timeout: "it did not load in time", other: "it did not open", blocked: "it blocks automated visits"},
+            why: {dns: "the domain does not resolve", ssl: "an SSL certificate problem", refused: "the server refused", timeout: "it did not load in time", other: "it did not open", blocked: "it blocks automated visits", down: "its server answered with an error", auth: "it asks for a password"},
             phones: "On a phone, side by side"}},
   ru: {areas: {customers: "Клиенты", speed: "Скорость", mobile: "Телефон", errors: "Ошибки", basics: "Основы", security: "Безопасность"},
        yours: "Ваш отчёт", locale: "ru-RU", fixes: "3 главных исправления", see: "Что видят посетители", desktop: "Компьютер", phone: "Телефон", noPhone: "Снимка телефона нет: сайт слишком долго отвечал телефону.", measurements: "Измерения",
@@ -481,7 +481,7 @@ const LABELS = {
             ahead: p => `🎯 Вы впереди. Исправления ниже (до +${p}) увеличат отрыв.`,
             fair: name => `Оба сайта открыты в одном Chrome с разницей в несколько секунд и оценены по одним правилам${name ? ` (${name})` : ""}.`,
             failed: (b, why) => `🆚 Не удалось открыть ${b} для сравнения (${why}), поэтому ниже только ваш сайт. Попробуйте сравнить ещё раз через минуту.`,
-            why: {dns: "домен не находится", ssl: "проблема с SSL-сертификатом", refused: "сервер отказал", timeout: "не загрузился вовремя", other: "не открылся", blocked: "закрыт от автоматических визитов"},
+            why: {dns: "домен не находится", ssl: "проблема с SSL-сертификатом", refused: "сервер отказал", timeout: "не загрузился вовремя", other: "не открылся", blocked: "закрыт от автоматических визитов", down: "его сервер ответил ошибкой", auth: "он просит пароль"},
             phones: "На телефоне, рядом"}},
   kk: {areas: {customers: "Клиенттер", speed: "Жылдамдық", mobile: "Телефон", errors: "Қателер", basics: "Негіздер", security: "Қауіпсіздік"},
        yours: "Сіздің есебіңіз", locale: "ru-RU", dateStyle: "short", fixes: "Ең маңызды 3 түзету", see: "Келушілер не көреді", desktop: "Компьютер", phone: "Телефон", noPhone: "Телефон скриншоты жоқ: сайт телефонға тым баяу жауап берді.", measurements: "Өлшемдер",
@@ -523,7 +523,7 @@ const LABELS = {
             ahead: p => `🎯 Сіз алдасыз. Төмендегі түзетулер (+${p} дейін) айырманы ұлғайтады.`,
             fair: name => `Екі сайт бір Chrome-да бірнеше секунд арасымен ашылып, бірдей ережелермен бағаланды${name ? ` (${name})` : ""}.`,
             failed: (b, why) => `🆚 Салыстыру үшін ${b} ашылмады (${why}), сондықтан төменде тек сіздің сайтыңыз. Бір минуттан кейін қайта салыстырып көріңіз.`,
-            why: {dns: "домен табылмады", ssl: "SSL сертификат мәселесі", refused: "сервер бас тартты", timeout: "уақытында жүктелмеді", other: "ашылмады", blocked: "автоматты кірулерге жабық"},
+            why: {dns: "домен табылмады", ssl: "SSL сертификат мәселесі", refused: "сервер бас тартты", timeout: "уақытында жүктелмеді", other: "ашылмады", blocked: "автоматты кірулерге жабық", down: "сервері қатемен жауап берді", auth: "құпиясөз сұрайды"},
             phones: "Телефонда, қатар"}},
 };
 const langKey = s => /^(kk|kz|kazakh)/i.test(s || "") ? "kk" : /^(ru|russian)/i.test(s || "") ? "ru" : "en";
@@ -595,8 +595,17 @@ function paintRx(r, animate = true) {
       $("b", {}, $("span", {class: "ghost", "aria-hidden": "true"}, val), live, $("span", {class: "sr"}, val)));
   }));
   if (move) { void rx.offsetWidth; rx.classList.add("writing"); }
-  const shot = (r.shots || {}).mobile;
-  if (shot) document.getElementById("rxShot").src = shot;
+  // The phone shows this site or nothing: never the previous site's screenshot under a new name.
+  const img = document.getElementById("rxShot"), shot = (r.shots || {}).mobile;
+  img.src = shot || noPhoneImage((LABELS[ui] || LABELS.en).noPhone);
+  img.alt = shot ? T.phoneAlt.replace("{host}", r.host || "") : (LABELS[ui] || LABELS.en).noPhone;
+}
+// A blank phone screen with a short note, for a check that got no phone screenshot.
+function noPhoneImage(text) {
+  const esc = String(text).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"})[c]);
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844"><rect width="390" height="844" fill="#F4F6F9"/>` +
+    `<foreignObject x="40" y="330" width="310" height="200"><div xmlns="http://www.w3.org/1999/xhtml" style="font:26px/1.4 system-ui,sans-serif;color:#5B6472;text-align:center">${esc}</div></foreignObject></svg>`);
 }
 
 function vitals(v) {

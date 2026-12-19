@@ -41,7 +41,7 @@ from luxor_browser import BrowserUnavailable, ProbeTimeout
 import reports_store
 from report import candidate_models
 from report import SITE_TYPES
-from site_doctor import COMPARE_SLA_S, DOCTOR, extract_url, extract_urls
+from site_doctor import COMPARE_SLA_S, DOCTOR, BrowserBusy, extract_url, extract_urls
 
 LOGGER = logging.getLogger("site_doctor.web")
 
@@ -129,8 +129,12 @@ def report_page(report: dict | None) -> bytes:
 
 
 def _client_key(handler: BaseHTTPRequestHandler) -> str:
-    forwarded = handler.headers.get("X-Forwarded-For", "")
-    ip = forwarded.split(",")[0].strip() if forwarded else handler.client_address[0]
+    # The visitor's address as Railway's edge proxy sets it: X-Real-IP is overwritten by the edge,
+    # and in X-Forwarded-For only the LAST entry is added by the proxy (the first one is whatever
+    # the visitor sent, so a made-up value per request used to skip the limit).
+    real = handler.headers.get("X-Real-IP", "").strip()
+    forwarded = [p.strip() for p in handler.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+    ip = real or (forwarded[-1] if forwarded else handler.client_address[0])
     return hashlib.sha256(ip.encode()).hexdigest()[:16]  # never keep raw IPs
 
 
@@ -143,6 +147,9 @@ def _rate_limited(key: str) -> bool:
         if len(q) >= PER_MINUTE:
             return True
         q.append(now)
+        if len(_recent) > 2048:  # forget visitors with no check in the last minute
+            for k in [k for k, v in _recent.items() if not v or now - v[-1] > 60]:
+                del _recent[k]
         return False
 
 
@@ -204,6 +211,8 @@ def run_check(url_text: str, lang: str, client: str, base_url: str, prev: str = 
         return 504, {"status": "error", "error": "site_timeout",
                      "message": "The site did not finish loading within the time limit. Very slow sites lose most "
                                 "phone visitors too. Try again (a second visit is often faster) or a lighter page."}
+    except BrowserBusy:
+        return 429, {"status": "error", "error": "busy", "message": "Too many checks right now, try again in a minute."}
     except BrowserUnavailable as exc:
         LOGGER.warning("Browser unavailable: %s", exc)
         return 503, {"status": "error", "error": "browser_unavailable", "message": "The browser is warming up, try again shortly."}

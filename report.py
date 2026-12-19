@@ -584,7 +584,9 @@ _CHALLENGE_TITLE = re.compile(
     r"подтвердите, что вы не робот",
     re.IGNORECASE,
 )
-_CHALLENGE_STATUS = {401, 403, 429, 498, 503}
+# Statuses a bot wall answers with. 401 (a password) and 503 (an outage) are real answers that
+# visitors get too: a wall that uses them is caught by its title or text above, not by the status.
+_CHALLENGE_STATUS = {403, 429, 498}
 
 
 def blocked_by_bot_protection(data: dict) -> bool:
@@ -603,6 +605,17 @@ def blocked_by_bot_protection(data: dict) -> bool:
     if status == 202 and not title.strip() and (seo.get("textLength") or 0) < 3000:
         return True
     return status in _CHALLENGE_STATUS and (seo.get("textLength") or 0) < 3000
+
+
+def server_problem(data: dict) -> str:
+    """The page opened, but the server answered with an error page instead of the site:
+    "down" (HTTP 5xx) or "auth" (HTTP 401, a password). "" when the page is the real site."""
+    status = data.get("status") or 0
+    if status >= 500:
+        return "down"
+    if status == 401:
+        return "auth"
+    return ""
 
 
 def unreachable_reason(data: dict) -> str:

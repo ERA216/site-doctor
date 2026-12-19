@@ -81,10 +81,34 @@ def last_for(owner: str, host: str) -> dict | None:
     return load(report_id) if report_id else None
 
 
+# Findings whose title changes with the measurement: "1 JavaScript error" / "3 JavaScript errors",
+# "Heavy page: at least 2.6 MB" / "Heavy page: 3.1 MB", "Main content appears after 3 s" /
+# "Screen stays blank for over 8 s". Matched by what they are about, not by their wording
+# (a worse number used to show up as "fixed" plus "new").
+_FAMILIES = (
+    ("speed", re.compile(r"slow server"), "server"),
+    ("speed", re.compile(r"heavy page"), "weight"),
+    ("speed", re.compile(r"network request"), "requests"),
+    ("speed", re.compile(r"layout jump"), "layout"),
+    ("speed", re.compile(r"appears|stays blank|finishes loading"), "first-screen"),
+    ("errors", re.compile(r"javascript error"), "js"),
+    ("errors", re.compile(r"failed to load"), "files"),
+    ("errors", re.compile(r"broken link"), "links"),
+    ("errors", re.compile(r"returns http"), "http"),
+    ("mobile", re.compile(r"too small to tap"), "tap"),
+    ("basics", re.compile(r"without alt text"), "alt"),
+    ("customers", re.compile(r"no action button"), "action"),
+)
+
+
 def _issue_key(issue: dict) -> str:
     """The same finding across checks: numbers in the title change (5 → 3 errors), the finding does not."""
-    title = _NUMBER.sub("#", issue.get("title") or "").strip().lower()
-    return f"{issue.get('area')}:{title}"
+    area = issue.get("area")
+    title = (issue.get("title") or "").strip().lower()
+    for fam_area, pattern, name in _FAMILIES:
+        if area == fam_area and pattern.search(title):
+            return f"{area}:{name}"
+    return f"{area}:{_NUMBER.sub('#', title)}"
 
 
 def compare(previous: dict, current: dict) -> dict | None:

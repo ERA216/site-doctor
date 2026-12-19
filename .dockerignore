@@ -12,3 +12,6 @@ docs/
 scripts/
 .luxor_state.json
 reports/
+# Chat memory and report ratings written when SD_DATA_DIR is not set (local runs)
+chats/
+feedback.jsonl

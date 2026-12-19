@@ -32,10 +32,29 @@ except ImportError:
 from fetch_users_ping import track_shipmas_user
 from llm_client import resolve_llm_config
 from luxor_browser import ProbeTimeout
-from site_doctor import COMPARE_SLA_S, DOCTOR, is_comparison
+from site_doctor import COMPARE_SLA_S, DOCTOR, BrowserBusy, is_comparison
 
 logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
 LOGGER = logging.getLogger("shipmas.fetch_agent")
+
+# Chat messages per sender per minute (the web page has its own limit of the same size).
+CHAT_PER_MINUTE = int(os.getenv("CHAT_MESSAGES_PER_MINUTE", "8") or 8)
+CHAT_SLOW_DOWN = "You are sending messages faster than I can check sites: please wait a minute and send the link again."
+_CHAT_RECENT: dict[str, list[float]] = {}
+
+
+def _chat_rate_limited(sender: str) -> bool:
+    """True when this sender already sent CHAT_PER_MINUTE messages in the last minute."""
+    now = time.monotonic()
+    recent = [t for t in _CHAT_RECENT.get(sender, []) if now - t < 60]
+    limited = len(recent) >= CHAT_PER_MINUTE
+    if not limited:
+        recent.append(now)
+    _CHAT_RECENT[sender] = recent
+    if len(_CHAT_RECENT) > 2048:  # forget senders who have been quiet for a minute
+        for key in [k for k, v in _CHAT_RECENT.items() if not v or now - v[-1] >= 60]:
+            _CHAT_RECENT.pop(key, None)
+    return limited
 
 _PLACEHOLDER_SEEDS = {
     "",
@@ -215,6 +234,17 @@ async def handle_user_query(
             latency_ms=int(result.get("latency_ms", 0)),
             status="completed",
         )
+    except BrowserBusy:  # every Chrome is checking someone's site right now
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        LOGGER.warning("All browsers busy after %d ms", elapsed_ms)
+        return format_structured_reply(
+            title="Busy Right Now",
+            summary="Several sites are being checked at this moment, and each check needs its own browser.",
+            actions=["Send the link again in half a minute."],
+            model="rules",
+            latency_ms=elapsed_ms,
+            status="busy",
+        )
     except (asyncio.TimeoutError, ProbeTimeout):  # the site, not our browser, ran out of time
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         LOGGER.warning("SLA timeout after %d ms (deadline=%.1fs)", elapsed_ms, deadline)
@@ -269,6 +299,9 @@ def create_uagent():
         seed=seed or "shipmas-dev-seed-change-me",
         port=_int_env("AGENT_PORT", 8001),
         mailbox=os.getenv("AGENT_MAILBOX", "true").lower() == "true",
+        # Each chat message in its own task: a check takes 10-19 s, and one at a time made every
+        # other person wait (and go unacknowledged) until it was done.
+        handle_messages_concurrently=True,
     )
 
     @agent.on_event("startup")
@@ -309,12 +342,16 @@ def create_uagent():
         track_shipmas_user(sender)
         ctx.logger.info("Handling inbound text (%d chars)", len(user_text))
 
-        # 4. Run specialist workflow under the hard <15s SLA guard
-        reply_text = await handle_user_query(
-            user_text,
-            sender=sender,
-            track_usage=False,  # Already tracked in step 3
-        )
+        # 4. Run specialist workflow under the hard <15s SLA guard (a few messages a minute per sender:
+        #    each check opens a real Chrome, shared with everyone else)
+        if _chat_rate_limited(sender):
+            reply_text = CHAT_SLOW_DOWN
+        else:
+            reply_text = await handle_user_query(
+                user_text,
+                sender=sender,
+                track_usage=False,  # Already tracked in step 3
+            )
 
         await ctx.send(
             sender,
