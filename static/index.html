@@ -70,6 +70,8 @@ button.ghost{background:#eef3fe;color:var(--accent)}
 .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .actions a{font-size:14px;font-weight:600}
 .actions .hint{flex-basis:100%;margin:0}
+.copyfix{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:4px 0 12px}
+.copyfix .hint{margin:0;flex:1 1 220px}
 .cmp{border-left:4px solid var(--good)}
 .rate{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rate h2{margin:0 8px 0 0;font-size:17px}
@@ -422,6 +424,8 @@ const LABELS = {
        impact: {high: "high impact", medium: "medium impact", low: "low impact"}, pts: n => `−${n} of 100`,
        noFixes: "Nothing to fix: none of our checks cost this site points.",
        fixOrder: "In order of the points each one costs. Fix one and re-check: the score goes up by up to that much.",
+       copyFixes: "Copy fixes", copiedFixes: "Copied ✓", copyHint: "Copies the fixes as text: paste them into your editor, or give them to whoever builds your site or to your AI agent.",
+       copyHead: (host, url, score) => `Site Doctor report for ${host} (${score}/100): ${url}\nFix these, most important first:`, copyWhy: "Why", copyHow: "How",
        rtT: name => `Advice re-tuned for ${name}`, rtSame: "Same measurements, the site was not opened again: only the customer advice changed.",
        rtRival: (name, a, b) => `${name} re-scored by the same rules: ${a} → ${b}`,
        rtAdded: "Now asked", rtDropped: "No longer asked", rtNone: "This type asks the same customer questions, so the advice stayed the same.",
@@ -464,6 +468,8 @@ const LABELS = {
        impact: {high: "сильно влияет", medium: "влияет средне", low: "мелочь"}, pts: n => `−${n} из 100`,
        noFixes: "Исправлять нечего: ни одна наша проверка не сняла с сайта баллы.",
        fixOrder: "По порядку баллов, которые стоит каждое. Исправьте и перепроверьте: оценка вырастет на столько же или чуть меньше.",
+       copyFixes: "Скопировать исправления", copiedFixes: "Скопировано ✓", copyHint: "Копирует исправления текстом: вставьте их в редактор или отправьте тому, кто делает сайт, или своему ИИ-агенту.",
+       copyHead: (host, url, score) => `Отчёт Site Doctor для ${host} (${score}/100): ${url}\nИсправить, начиная с самого важного:`, copyWhy: "Почему", copyHow: "Как",
        rtT: name => `Советы перенастроены для ${name}`, rtSame: "Те же замеры, сайт заново не открывали: поменялись только советы про клиентов.",
        rtRival: (name, a, b) => `${name} пересчитан по тем же правилам: ${a} → ${b}`,
        rtAdded: "Теперь проверяем", rtDropped: "Больше не требуем", rtNone: "Для этого типа вопросы о клиентах те же, поэтому советы не изменились.",
@@ -506,6 +512,8 @@ const LABELS = {
        impact: {high: "әсері жоғары", medium: "әсері орташа", low: "әсері аз"}, pts: n => `100-ден −${n}`,
        noFixes: "Түзететін ештеңе жоқ: біздің бірде-бір тексеру бұл сайттан балл алған жоқ.",
        fixOrder: "Әрқайсысы алатын балл ретімен. Түзетіп, қайта тексеріңіз: баға сонша немесе сәл аз өседі.",
+       copyFixes: "Түзетулерді көшіру", copiedFixes: "Көшірілді ✓", copyHint: "Түзетулерді мәтін ретінде көшіреді: редакторға қойыңыз немесе сайтты жасайтын адамға, не ЖИ-агентіңізге беріңіз.",
+       copyHead: (host, url, score) => `${host} үшін Site Doctor есебі (${score}/100): ${url}\nМаңыздысынан бастап түзетіңіз:`, copyWhy: "Неге", copyHow: "Қалай",
        rtT: name => `Кеңестер қайта бапталды: ${name}`, rtSame: "Өлшемдер сол, сайт қайта ашылмады: тек клиенттер туралы кеңестер өзгерді.",
        rtRival: (name, a, b) => `${name} сол ережелермен қайта бағаланды: ${a} → ${b}`,
        rtAdded: "Енді тексереміз", rtDropped: "Енді талап етпейміз", rtNone: "Бұл түр үшін клиент сұрақтары бірдей, сондықтан кеңестер өзгерген жоқ.",
@@ -608,6 +616,9 @@ function noPhoneImage(text) {
     `<foreignObject x="40" y="330" width="310" height="200"><div xmlns="http://www.w3.org/1999/xhtml" style="font:26px/1.4 system-ui,sans-serif;color:#5B6472;text-align:center">${esc}</div></foreignObject></svg>`);
 }
 
+// A light page in KB: "0 MB" read as a broken measurement (@shushike).
+const weightText = (mb, kb) => mb == null ? "–" : mb >= 0.1 ? `${mb} MB` : kb != null ? `${Math.max(1, kb)} KB` : "< 0.1 MB";
+
 function vitals(v) {
   const c = v.customers || {};
   const V = L.v;
@@ -616,7 +627,7 @@ function vitals(v) {
   const items = [
     [sec(v.main_content_phone_s), V.phone],
     [sec(v.main_content_s), V.desktop],
-    [v.weight_mb == null ? "–" : `${ge}${v.weight_mb} MB`, `${V.weight}, ${ge}${v.requests ?? "?"} ${V.requests}`],
+    [v.weight_mb == null ? "–" : `${ge}${weightText(v.weight_mb, v.weight_kb)}`, `${V.weight}, ${ge}${v.requests ?? "?"} ${V.requests}`],
     [v.mobile_fits ? V.fits : V.wide, V.screen],
     [`${v.js_errors ?? 0} / ${v.failed_files ?? 0}`, V.errors],
     [`${v.broken_links ?? 0} ${V.of} ${v.links_checked ?? 0}`, V.broken],
@@ -662,6 +673,29 @@ function actions(r) {
     $("a", {href: `https://t.me/share/url?url=${link}&text=${text}`, target: "_blank", rel: "noopener"}, "Telegram"),
     $("a", {href: `https://wa.me/?text=${text}%20${link}`, target: "_blank", rel: "noopener"}, "WhatsApp"),
     $("p", {class: "hint"}, T.shareHint));
+}
+
+// The fixes as plain text, ready to paste into an editor or an AI agent (@mukesh). `code` marks stay,
+// so tags and snippets keep their quotes; only the **bold** marks go.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const tmp = $("textarea", {}); tmp.value = text; document.body.append(tmp); tmp.select();
+    const ok = document.execCommand("copy"); tmp.remove(); return ok; }
+}
+function copyFixes(r) {
+  const list = r.fixes || [];
+  if (!list.length) return "";
+  const clean = t => String(t || "").replace(/\*\*/g, "").trim();
+  const text = [L.copyHead(r.host, r.final_url || r.url, r.score), "",
+    ...list.map((f, i) => [
+      `${i + 1}. ${clean(f.title)}${f.points ? ` (${L.pts(f.points)}, ${L.impact[f.impact] || ""})` : ""}`,
+      f.why ? `   ${L.copyWhy}: ${clean(f.why)}` : "",
+      f.how ? `   ${L.copyHow}: ${clean(f.how)}` : ""].filter(Boolean).join("\n"))].join("\n");
+  const btn = $("button", {type: "button", class: "ghost", onclick: async () => {
+    if (!(await copyText(text))) return;
+    btn.textContent = L.copiedFixes; setTimeout(() => { btn.textContent = L.copyFixes; }, 2000);
+  }}, L.copyFixes);
+  return $("div", {class: "copyfix"}, btn, $("span", {class: "hint"}, L.copyHint));
 }
 
 // 👍/👎 for a saved report, then an optional note. One rating per report in this browser.
@@ -711,17 +745,17 @@ function typeRow(r) {
 // v9: your site against a competitor's, both measured seconds apart and scored by the same rules.
 function versusCard(r) {
   const v = r.versus, V = L.vs, a = v.score, b = v.rival_score;
-  const val = (key, x) => x == null ? (["speed_s", "weight_mb", "js_errors", "broken_links"].includes(key) ? "–" : "❔")
+  const val = (key, x, kb) => x == null ? (["speed_s", "weight_mb", "js_errors", "broken_links"].includes(key) ? "–" : "❔")
     : typeof x === "boolean" ? (x ? "✅" : "❌")
-    : key === "speed_s" ? `${v.speed_estimate ? "~" : ""}${x} s` : key === "weight_mb" ? `${x} MB` : String(x);
+    : key === "speed_s" ? `${v.speed_estimate ? "~" : ""}${x} s` : key === "weight_mb" ? weightText(x, kb) : String(x);
   const side = (score, name, host) => $("div", {class: "side"},
     $("div", {class: `score ${tone(score)}`, "aria-label": `${host}: ${score} / 100`}, $("div", {}, score, $("small", {}, "/ 100"))),
     $("div", {}, $("b", {}, name), $("span", {class: "meta"}, host)));
   const rows = v.rows.map(row => {
     const key = row.key, label = key === "speed_s" ? V.rows[v.speed_estimate ? "speed_est" : "speed_dc"] : V.rows[key];
     return $("tr", {}, $("td", {}, label),
-      $("td", {class: row.better === "mine" ? "win" : ""}, val(key, row.mine)),
-      $("td", {class: row.better === "theirs" ? "win" : ""}, val(key, row.theirs)));
+      $("td", {class: row.better === "mine" ? "win" : ""}, val(key, row.mine, row.mine_kb)),
+      $("td", {class: row.better === "theirs" ? "win" : ""}, val(key, row.theirs, row.theirs_kb)));
   });
   const points = (r.fixes || []).reduce((n, f) => n + (f.points || 0), 0);
   const goal = !points ? "" : a >= b ? V.ahead(points) : a + points > b ? V.pass(points, v.rival, b) : V.chase(points, v.rival, b - a);
@@ -799,6 +833,7 @@ function render(r, heading) {
   const pointed = (r.fixes || []).some(f => f.points);
   const fixes = $("section", {class: "card"}, $("h2", {}, L.fixes),
     pointed ? $("p", {class: "meta"}, L.fixOrder) : "",
+    copyFixes(r),
     (r.fixes || []).length ? "" : $("p", {}, `✅ ${L.noFixes}`),
     ...(r.fixes || []).map((f, i) => $("div", {class: `fix ${f.impact || ""}`},
       $("h3", {}, `${i + 1}. `, rich(f.title),

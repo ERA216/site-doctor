@@ -34,6 +34,7 @@ import reports_store
 from local_browser import REAPERS, LocalBrowser
 from luxor_browser import BROWSER as LUXOR, BrowserUnavailable
 from report import (
+    weight_text,
     AREA_MAX,
     SITE_TYPES,
     analyze,
@@ -409,7 +410,7 @@ def _fmt_vitals(analysis: dict, L: dict) -> list[str]:
         speed = (f"📱 **{'≥' if low else '~'}{v['main_content_phone_s']} s** {L['phone_est']} · 🖥 {dc} {L['dc']}"
                  if v.get("main_content_phone_s") else f"**{dc}**")
         ge = "" if v.get("weight_complete", True) else "≥"  # page still loading when we stopped
-        parts.append(f"⚡ {L['main']}: {speed} · 📦 {L['weight']} {ge}{v['weight_mb']} MB, {ge}{v['requests']} {L['req']}")
+        parts.append(f"⚡ {L['main']}: {speed} · 📦 {L['weight']} {ge}{weight_text(v['weight_mb'], v.get('weight_kb'))}, {ge}{v['requests']} {L['req']}")
     mobile = L["fits"] if v.get("mobile_fits") else L["overflow"] if v.get("mobile_fits") is False else "—"
     parts.append(f"📱 {L['mobile']}: {mobile} · 🐞 {L['js']}: {v['js_errors']} · ❌ {L['failed']}: {v['failed_files']}")
     if v.get("links_checked"):
@@ -525,7 +526,7 @@ def render_report(data: dict, analysis: dict, writeup: dict, language: str, seco
     return protect_code("\n".join(lines))
 
 
-def _vs_value(key: str, value, estimate: bool) -> str:
+def _vs_value(key: str, value, estimate: bool, kb: int | None = None) -> str:
     if value is None:
         return "—" if key in ("speed_s", "weight_mb", "js_errors", "broken_links") else "❔"
     if isinstance(value, bool):
@@ -533,7 +534,7 @@ def _vs_value(key: str, value, estimate: bool) -> str:
     if key == "speed_s":
         return f"{'~' if estimate else ''}{value} s"
     if key == "weight_mb":
-        return f"{value} MB"
+        return weight_text(value, kb)
     return str(value)
 
 
@@ -548,7 +549,8 @@ def render_versus(vs: dict, mine: str, fixes: list[dict], L: dict, kind_name: st
     for row in vs["rows"]:
         key = row["key"]
         label = L["vs_rows"]["speed_est" if vs.get("speed_estimate") else "speed_dc"] if key == "speed_s" else L["vs_rows"][key]
-        mv, tv = _vs_value(key, row["mine"], vs.get("speed_estimate")), _vs_value(key, row["theirs"], vs.get("speed_estimate"))
+        mv = _vs_value(key, row["mine"], vs.get("speed_estimate"), row.get("mine_kb"))
+        tv = _vs_value(key, row["theirs"], vs.get("speed_estimate"), row.get("theirs_kb"))
         if row["better"] == "mine" and not isinstance(row["mine"], bool):
             mv = f"**{mv}**"
         if row["better"] == "theirs" and not isinstance(row["theirs"], bool):

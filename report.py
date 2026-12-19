@@ -556,6 +556,8 @@ def analyze(data: dict, site_kind: str | None = None) -> dict:
         # "blank" and "fcp" times are lower bounds: the report shows them as "≥".
         "main_content_kind": kind if lcp else None,
         "weight_mb": round(mb, 1),
+        # A light page is shown in KB: "0 MB" read as a broken measurement (@shushike).
+        "weight_kb": round((d.get("bytes") or 0) / 1024),
         "requests": d.get("requests") or 0,
         "weight_complete": not partial,  # False: weight and requests are lower bounds ("≥")
         "mobile_fits": not m.get("overflow") if m and not m.get("skipped") else None,
@@ -910,6 +912,15 @@ VERSUS_MEASURES = (
 VERSUS_CHECKS = ("call", "chat", "action_first_screen", "prices", "contact")
 
 
+def weight_text(mb: float | None, kb: int | None = None) -> str:
+    """Page weight for people: "1.4 MB", or "12 KB" for a light page (never "0 MB")."""
+    if mb is None:
+        return "—"
+    if mb < 0.1:
+        return f"{max(1, kb)} KB" if kb is not None else "< 0.1 MB"  # reports saved before weight_kb
+    return f"{mb} MB"
+
+
 def _lower_wins(mine: float | None, theirs: float | None, rel: float, floor: float) -> str:
     if mine is None or theirs is None or abs(mine - theirs) <= max(floor, rel * max(mine, theirs)):
         return "same"
@@ -941,6 +952,8 @@ def versus(mine: dict, theirs: dict, rival: str) -> dict:
     for key, rel, floor in VERSUS_MEASURES:
         a, b = values[key]
         rows.append({"key": key, "mine": a, "theirs": b, "better": _lower_wins(a, b, rel, floor)})
+        if key == "weight_mb":  # shown in KB for a light page
+            rows[-1].update(mine_kb=vm.get("weight_kb"), theirs_kb=vt.get("weight_kb"))
     rows.append({"key": "mobile_fits", "mine": vm.get("mobile_fits"), "theirs": vt.get("mobile_fits"),
                  "better": _found_wins(vm.get("mobile_fits"), vt.get("mobile_fits"))})
     cm, ct = vm.get("customers") or {}, vt.get("customers") or {}

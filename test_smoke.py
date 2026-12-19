@@ -1159,6 +1159,22 @@ class UrlAndScoringTests(unittest.TestCase):
         self.assertTrue(report.blocked_by_bot_protection(wall))
         self.assertFalse(report.blocked_by_bot_protection(fake_probe("https://good.example.com", good=True)))
 
+    def test_light_page_weight_in_kb(self) -> None:
+        # @shushike: example.com showed "0 MB, 2 requests", which read as a broken measurement.
+        self.assertEqual(report.weight_text(0.0, 1), "1 KB")
+        self.assertEqual(report.weight_text(0.0, 0), "1 KB")
+        self.assertEqual(report.weight_text(0.06, 62), "62 KB")
+        self.assertEqual(report.weight_text(1.4, 1434), "1.4 MB")
+        self.assertEqual(report.weight_text(0.0), "< 0.1 MB")  # reports saved before weight_kb
+        self.assertEqual(report.weight_text(None), "—")
+        data = fake_probe("https://tiny.example.com", good=True)
+        data["desktop"]["bytes"] = 1_300
+        analysis = report.analyze(data)
+        self.assertEqual(analysis["vitals"]["weight_kb"], 1)
+        chat = "\n".join(site_doctor._fmt_vitals(analysis, site_doctor.LABELS["en"]))
+        self.assertIn("1 KB", chat)
+        self.assertNotIn("0.0 MB", chat)
+
     def test_bot_protection_detection(self) -> None:
         blocked = {"status": 498, "seo": {"title": "", "textLength": 120}}
         self.assertTrue(report.blocked_by_bot_protection(blocked))
