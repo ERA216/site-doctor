@@ -110,6 +110,8 @@ Or with Docker: `docker build -t site-doctor . && docker run -p 8080:8080 -e POR
 - [Playwright](https://github.com/microsoft/playwright) (Apache-2.0) and Chromium (BSD-3-Clause): the browser
 - [python-dotenv](https://github.com/theskumar/python-dotenv) (BSD-3-Clause)
 - Optional: [luxor-ai](https://pypi.org/project/luxor-ai/) (MIT) for a cloud browser VM
+- Page fonts, served from this site: [Playfair](https://fonts.google.com/specimen/Playfair), [Golos Text](https://fonts.google.com/specimen/Golos+Text) and [Caveat](https://fonts.google.com/specimen/Caveat) (SIL Open Font License 1.1)
+- Page design: directions explored with image mockups from [Higgsfield](https://higgsfield.ai); the page itself is hand-written HTML, CSS and JavaScript in `static/index.html`.
 - AI models at runtime: Google Gemini Flash-Lite models through Gemini's OpenAI-compatible API (the client also supports Nebius Token Factory and OpenAI). They write the explanation only; scores come from the rules above.
 - Started from the hackathon's [shipmas-starter](https://github.com/nerdconf/shipmas-starter) `fetch-agent` template.
 - Hosting: Railway. Agent registry and chat: Fetch.ai Agentverse and ASI:One.

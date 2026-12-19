@@ -13,6 +13,7 @@ Public HTTP API for the Site Doctor companion page (built in Shelled AI) and for
     GET  /r/<run_id>/<desktop|mobile>.jpg  screenshots of local-Chrome checks
     GET  /sample/<name>.jpg|.json       the sample report (bluebottlecoffee.com) and its screenshots
     GET  /brand/<avatar|banner>.png     profile pictures (Agentverse)
+    GET  /fonts/<name>.woff2            the page's fonts (Playfair, Golos Text, Caveat; SIL OFL)
     GET  /                              -> public page: sample report + "check a site", no sign-in
 
 CORS is open so a page on another domain (app.shelled.ai previews) can call it.
@@ -57,6 +58,8 @@ _BRAND_RE = re.compile(r"^/brand/(avatar|banner)\.png$")  # profile pictures for
 _REPORT_PAGE_RE = re.compile(r"^/report/([A-Za-z0-9_-]{12})$")
 _REPORT_API_RE = re.compile(r"^/api/report/([A-Za-z0-9_-]{12})$")
 BRAND_DIR = STATIC_DIR / "brand"
+_FONT_RE = re.compile(r"^/fonts/([a-z0-9-]{1,40})\.woff2$")  # the page's own fonts (OFL), no third-party requests
+FONT_DIR = STATIC_DIR / "fonts"
 
 _slots = threading.BoundedSemaphore(MAX_PARALLEL)
 _loop: asyncio.AbstractEventLoop | None = None
@@ -297,6 +300,11 @@ class Handler(BaseHTTPRequestHandler):
             file = BRAND_DIR / f"{match.group(1)}.png"
             if file.is_file():
                 return self._send(200, file.read_bytes(), "image/png", "public, max-age=86400")
+        match = _FONT_RE.match(path)
+        if match:
+            file = FONT_DIR / f"{match.group(1)}.woff2"
+            if file.is_file():
+                return self._send(200, file.read_bytes(), "font/woff2", "public, max-age=604800")
         return self._json(404, {"status": "error", "error": "not_found"})
 
     def do_POST(self) -> None:  # noqa: N802
