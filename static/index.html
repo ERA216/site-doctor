@@ -114,6 +114,9 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
 .vs .phones img{width:100%;border:1px solid var(--line);border-radius:10px;display:block}
 .vs .phones figure{margin:0}.vs .phones figcaption{font-size:13px;color:var(--muted);margin-top:4px}
 .note{border-left:4px solid var(--ok)}
+/* Room for the report that loads after the page (sample or shared link), so the blocks below
+   it do not jump down in view while it arrives (our own check flagged CLS 0.16). */
+#report.pending{min-height:900px}
 .log{list-style:none;margin:10px 0 0;padding:0}
 .log li{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
 .log li:last-child{border-bottom:0}
@@ -159,7 +162,7 @@ footer{color:var(--muted);font-size:14px;margin-top:26px}
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </section>
 
-  <div id="report" aria-live="polite"></div>
+  <div id="report" class="pending" aria-live="polite"></div>
 
   <details class="card" id="how">
     <summary data-t="howT">How does Site Doctor check a site?</summary>
@@ -684,20 +687,22 @@ langSel.value = startLang;
 setUi(startLang);
 
 const shared = location.pathname.match(/^\/report\/([A-Za-z0-9_-]{12})$/);
+const reportBox = document.getElementById("report");
+const settled = () => reportBox.classList.remove("pending");
 if (shared) {
+  // Whoever opens a shared link came for the report: its place goes first right away, the check form after it.
+  document.getElementById("hero").before(reportBox);
   fetch(`/api/report/${shared[1]}`).then(res => res.ok ? res.json() : Promise.reject(res))
     .then(r => {
       // A shared report opens in its own language (a Kazakh report stays Kazakh for whoever opens it).
       const k = langKey(r.language); langSel.value = k; setUi(k);
-      // Whoever opens a shared link came for the report: show it first, the check form after it.
-      document.getElementById("hero").before(document.getElementById("report"));
-      render(r, T.shared); remember(r); document.getElementById("url").value = r.host || "";
+      settled(); render(r, T.shared); remember(r); document.getElementById("url").value = r.host || "";
     })
-    .catch(() => { status.className = "status err"; status.textContent = T.notFound; });
+    .catch(() => { settled(); status.className = "status err"; status.textContent = T.notFound; });
 } else {
   fetch("/sample/bluebottle-report.json").then(r => r.json())
-    .then(r => render(r, T.sample))
-    .catch(() => {});
+    .then(r => { settled(); render(r, T.sample); })
+    .catch(settled);
 }
 </script>
 <!-- Merry Shipmas visitor counter: a random id kept in this browser, nothing personal. -->
